@@ -2174,6 +2174,7 @@ dependencies = [
  "axuielement",
  "block2",
  "chrono",
+ "dispatch2",
  "env_logger",
  "log",
  "nsh-base",

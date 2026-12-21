@@ -15,6 +15,7 @@ use nsh_core::element::desktop::{
     unregister_all_global_shortcuts, window as app_window,
 };
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
+use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
 use pixpaste_core::RgbaImage;
@@ -382,10 +383,13 @@ impl AppStore {
             return;
         }
 
-        // The system's panel has a menu of formats. Where it cannot show (off the main
-        // thread, as in tests, or off macOS), NSH's dialog takes the format from the name,
-        // the default first.
-        let panel = platform::ask_save_path("保存截图", &file_name, &dir, cfg.image_format);
+        // macOS's own panel has a menu of formats. Elsewhere (and in tests, which run as
+        // another system) NSH's dialog takes the format from the name, the default first.
+        let panel = if os() == Os::MacOs {
+            platform::ask_save_path("保存截图", &file_name, &dir, cfg.image_format)
+        } else {
+            Err("NSH's dialog".to_owned())
+        };
         let formats = std::iter::once(cfg.image_format).chain(
             ImageFormat::ALL
                 .into_iter()

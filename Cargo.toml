@@ -35,6 +35,7 @@ screencapturekit = { version = "12", features = ["macos_14_0"] }
 xcap = { version = "0.10", default-features = false }
 objc2 = "0.6"
 block2 = "0.6"
+dispatch2 = "0.3"
 objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSString", "NSURL"] }
 objc2-app-kit = { version = "0.3.2", features = [
     "NSWorkspace",

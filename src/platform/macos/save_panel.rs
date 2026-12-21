@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use block2::RcBlock;
+use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
 use objc2::{MainThreadMarker, sel};
@@ -25,7 +26,28 @@ pub fn ask_save_path(
     directory: &Path,
     format: ImageFormat,
 ) -> Result<oneshot::Receiver<Result<Option<PathBuf>, String>>, String> {
-    let mtm = MainThreadMarker::new().ok_or("the save panel needs the main thread")?;
+    let (answer, answered) = oneshot::channel();
+    let (title, file_name, directory) =
+        (title.to_owned(), file_name.to_owned(), directory.to_owned());
+    // NSH runs the app on its engine thread; AppKit's panels live on the main thread.
+    DispatchQueue::main().exec_async(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            let _ = answer.send(Err("the main queue is not on the main thread".to_owned()));
+            return;
+        };
+        show(mtm, &title, &file_name, &directory, format, answer);
+    });
+    Ok(answered)
+}
+
+fn show(
+    mtm: MainThreadMarker,
+    title: &str,
+    file_name: &str,
+    directory: &Path,
+    format: ImageFormat,
+    answer: oneshot::Sender<Result<Option<PathBuf>, String>>,
+) {
     let panel = NSSavePanel::savePanel(mtm);
     panel.setTitle(Some(&NSString::from_str(title)));
     panel.setCanCreateDirectories(true);
@@ -45,7 +67,6 @@ pub fn ask_save_path(
         panel.setCurrentContentType(type_of(format).as_deref());
     }
 
-    let (answer, answered) = oneshot::channel();
     let answer = Cell::new(Some(answer));
     let chosen = panel.clone();
     let handler = RcBlock::new(move |response: NSModalResponse| {
@@ -66,5 +87,4 @@ pub fn ask_save_path(
     // A menu bar app is not in front: the panel would open behind the other apps.
     NSApplication::sharedApplication(mtm).activate();
     panel.beginWithCompletionHandler(&handler);
-    Ok(answered)
 }
