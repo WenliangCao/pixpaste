@@ -48,7 +48,7 @@ pub fn enumerate_visible_windows() -> Vec<WindowCandidate> {
 
         let layer = get_i32(dict, unsafe { kCGWindowLayer }).unwrap_or(0);
         // Skip desktop wallpaper (< 0) and screen-saver / cursor overlays (>= 1000).
-        if layer < 0 || layer >= 1000 {
+        if !(0..1000).contains(&layer) {
             continue;
         }
 

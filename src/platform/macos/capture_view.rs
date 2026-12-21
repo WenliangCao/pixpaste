@@ -97,10 +97,11 @@ impl CaptureViewState {
         };
 
         // Attach prewarmed visual edge index once available (zero main-thread stall if already warmed).
-        if detector.visual_index.is_none() && self.detection_config.detect_visual_regions {
-            if let Some(idx) = disp.visual_index() {
-                detector.visual_index = Some(idx.clone());
-            }
+        if detector.visual_index.is_none()
+            && self.detection_config.detect_visual_regions
+            && let Some(idx) = disp.visual_index()
+        {
+            detector.visual_index = Some(idx.clone());
         }
 
         let global_pos = disp.info.local_to_global_point(self.selection.cursor);
@@ -460,8 +461,8 @@ define_class!(
                             if st.selection.active_rect().is_some() {
                                 st.emit_action("copy");
                             }
-                        } else if let Some(disp) = st.display.as_ref() {
-                            if let Some(buf) = disp.pixel_buffer() {
+                        } else if let Some(disp) = st.display.as_ref()
+                            && let Some(buf) = disp.pixel_buffer() {
                                 let (px, py) = disp.info.local_point_to_pixel(st.selection.cursor);
                                 if let Some(c) = pixpaste_core::color::sample_pixel(&buf, px, py) {
                                     let formatted = c.format(st.color_format);
@@ -472,7 +473,6 @@ define_class!(
                                     );
                                 }
                             }
-                        }
                     }
                     // Arrow keys (Left 123, Right 124, Down 125, Up 126) & WASD (when no Cmd)
                     123 => {
@@ -601,9 +601,9 @@ define_class!(
             }
 
             // 3. Snipaste-style Pixel Magnifier (Loupe) while hovering, dragging, or resizing.
-            if st.show_magnifier && st.selection.show_magnifier() {
-                if let Some(disp) = st.display.as_ref() {
-                    if let Some(buf) = disp.pixel_buffer() {
+            if st.show_magnifier && st.selection.show_magnifier()
+                && let Some(disp) = st.display.as_ref()
+                    && let Some(buf) = disp.pixel_buffer() {
                         let (px, py) = disp.info.local_point_to_pixel(st.selection.cursor);
                         let grid = sample_magnifier_grid(&buf, px, py, 13, 9);
                         draw_magnifier(
@@ -613,8 +613,6 @@ define_class!(
                             bounds_rect,
                         );
                     }
-                }
-            }
         }
     }
 );

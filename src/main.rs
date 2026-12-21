@@ -48,14 +48,14 @@ fn main() -> std::process::ExitCode {
     };
 
     #[cfg(target_os = "macos")]
-    if let Some(pos) = args.iter().position(|a| a == "--appearance") {
-        if let Some(mode) = args.get(pos + 1).map(String::as_str) {
-            options.appearance = match mode {
-                "light" => platform::Appearance::Light,
-                "dark" => platform::Appearance::Dark,
-                _ => platform::Appearance::System,
-            };
-        }
+    if let Some(pos) = args.iter().position(|a| a == "--appearance")
+        && let Some(mode) = args.get(pos + 1).map(String::as_str)
+    {
+        options.appearance = match mode {
+            "light" => platform::Appearance::Light,
+            "dark" => platform::Appearance::Dark,
+            _ => platform::Appearance::System,
+        };
     }
 
     #[cfg(target_os = "macos")]

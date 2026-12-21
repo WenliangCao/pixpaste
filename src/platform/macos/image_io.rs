@@ -76,11 +76,11 @@ pub fn save_cg_image(
     jpeg_quality: u8,
 ) -> Result<usize, String> {
     let bytes = encode_cg_image(image, format, scale_factor, jpeg_quality)?;
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
     }
     std::fs::write(path, &bytes).map_err(|e| format!("failed to write {}: {e}", path.display()))?;
     Ok(bytes.len())

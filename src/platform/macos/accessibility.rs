@@ -202,11 +202,13 @@ unsafe fn query_element_chain(
     let mut current = elem;
 
     for _depth in 0..8 {
-        if let Some(rect) = unsafe { read_element_rect(current, attr_pos, attr_size) } {
-            if rect.width >= 8.0 && rect.height >= 8.0 && rect.contains(pt) {
-                let role = unsafe { read_element_role(current, attr_role) };
-                chain.push((rect, role));
-            }
+        if let Some(rect) = unsafe { read_element_rect(current, attr_pos, attr_size) }
+            && rect.width >= 8.0
+            && rect.height >= 8.0
+            && rect.contains(pt)
+        {
+            let role = unsafe { read_element_role(current, attr_role) };
+            chain.push((rect, role));
         }
 
         // Walk up to AXParent.

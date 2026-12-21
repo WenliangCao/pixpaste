@@ -228,26 +228,26 @@ impl SelectionState {
         let pos = self.clamp_point(pos);
         self.cursor = pos;
 
-        if self.mode == SelectionMode::Selected {
-            if let Some(sel) = self.selection {
-                if click_count >= 2 && sel.contains(pos) {
-                    return SelectionAction::QuickCopy;
-                }
-                if let Some(handle) = Self::hit_test_handle(sel, pos) {
-                    self.mode = SelectionMode::Resizing {
-                        handle,
-                        initial_rect: sel,
-                    };
-                    self.hovered_handle = Some(handle);
-                    return SelectionAction::Redraw;
-                }
-                if sel.contains(pos) {
-                    self.mode = SelectionMode::Moving {
-                        drag_start: pos,
-                        initial_rect: sel,
-                    };
-                    return SelectionAction::Redraw;
-                }
+        if self.mode == SelectionMode::Selected
+            && let Some(sel) = self.selection
+        {
+            if click_count >= 2 && sel.contains(pos) {
+                return SelectionAction::QuickCopy;
+            }
+            if let Some(handle) = Self::hit_test_handle(sel, pos) {
+                self.mode = SelectionMode::Resizing {
+                    handle,
+                    initial_rect: sel,
+                };
+                self.hovered_handle = Some(handle);
+                return SelectionAction::Redraw;
+            }
+            if sel.contains(pos) {
+                self.mode = SelectionMode::Moving {
+                    drag_start: pos,
+                    initial_rect: sel,
+                };
+                return SelectionAction::Redraw;
             }
         }
 

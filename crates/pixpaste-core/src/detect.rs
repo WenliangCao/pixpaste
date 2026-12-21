@@ -337,14 +337,13 @@ impl VisualEdgeIndex {
         let mut rights = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut x = (cx + 2).min(rx1);
         while x < rx1 && rights.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_v[cy * self.grid_w + x] > 0 && self.vert_band_density(x, py0, py1) >= 0.62
-            {
-                if rights
+            if self.edge_v[cy * self.grid_w + x] > 0
+                && self.vert_band_density(x, py0, py1) >= 0.62
+                && rights
                     .last()
                     .is_none_or(|&prev: &usize| x.saturating_sub(prev) >= 6)
-                {
-                    rights.push(x);
-                }
+            {
+                rights.push(x);
             }
             x += 1;
         }
@@ -356,14 +355,13 @@ impl VisualEdgeIndex {
         let mut tops = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut y = cy.saturating_sub(2);
         while y > ry0 && tops.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_h[y * self.grid_w + cx] > 0 && self.horiz_band_density(y, px0, px1) >= 0.62
-            {
-                if tops
+            if self.edge_h[y * self.grid_w + cx] > 0
+                && self.horiz_band_density(y, px0, px1) >= 0.62
+                && tops
                     .last()
                     .is_none_or(|&prev: &usize| prev.saturating_sub(y) >= 6)
-                {
-                    tops.push(y);
-                }
+            {
+                tops.push(y);
             }
             if y == 0 {
                 break;
@@ -377,14 +375,13 @@ impl VisualEdgeIndex {
         let mut bottoms = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut y = (cy + 2).min(ry1);
         while y < ry1 && bottoms.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_h[y * self.grid_w + cx] > 0 && self.horiz_band_density(y, px0, px1) >= 0.62
-            {
-                if bottoms
+            if self.edge_h[y * self.grid_w + cx] > 0
+                && self.horiz_band_density(y, px0, px1) >= 0.62
+                && bottoms
                     .last()
                     .is_none_or(|&prev: &usize| y.saturating_sub(prev) >= 6)
-                {
-                    bottoms.push(y);
-                }
+            {
+                bottoms.push(y);
             }
             y += 1;
         }
@@ -632,15 +629,16 @@ impl DisplayDetector {
             if w.alpha <= 0.05 || w.bounds.width < 12.0 || w.bounds.height < 12.0 {
                 continue;
             }
-            if let Some(local) = display.global_to_local_rect(w.bounds) {
-                if local.width >= 12.0 && local.height >= 12.0 {
-                    let label = if !w.title.is_empty() {
-                        format!("{} — {}", w.owner_name, w.title)
-                    } else {
-                        w.owner_name.clone()
-                    };
-                    local_windows.push((local, label));
-                }
+            if let Some(local) = display.global_to_local_rect(w.bounds)
+                && local.width >= 12.0
+                && local.height >= 12.0
+            {
+                let label = if !w.title.is_empty() {
+                    format!("{} — {}", w.owner_name, w.title)
+                } else {
+                    w.owner_name.clone()
+                };
+                local_windows.push((local, label));
             }
         }
         Self {
@@ -707,29 +705,29 @@ impl DisplayDetector {
         }
 
         // 3. Tier 3: Pure-Rust visual boundary detector (works without Accessibility permissions!).
-        if config.detect_visual_regions {
-            if let Some(idx) = &self.visual_index {
-                let cursor_px = self.display.local_point_to_pixel(local_pos);
-                let roi_px_rect = self.display.local_rect_to_pixels(visual_roi_local);
-                let roi_tuple = (
-                    roi_px_rect.x,
-                    roi_px_rect.y,
-                    roi_px_rect.x + roi_px_rect.width,
-                    roi_px_rect.y + roi_px_rect.height,
-                );
-                for (x0, y0, x1, y1, score) in
-                    idx.detect_enclosing_regions(cursor_px, roi_tuple, full_buf)
-                {
-                    let px_rect = crate::geometry::PixelRect::new(x0, y0, x1 - x0, y1 - y0);
-                    let local = self.display.pixels_to_local_rect(px_rect);
-                    if local.contains(local_pos) {
-                        raw.push(DetectionCandidate {
-                            rect: local,
-                            source: CandidateSource::VisualRegion,
-                            confidence: score,
-                            label: None,
-                        });
-                    }
+        if config.detect_visual_regions
+            && let Some(idx) = &self.visual_index
+        {
+            let cursor_px = self.display.local_point_to_pixel(local_pos);
+            let roi_px_rect = self.display.local_rect_to_pixels(visual_roi_local);
+            let roi_tuple = (
+                roi_px_rect.x,
+                roi_px_rect.y,
+                roi_px_rect.x + roi_px_rect.width,
+                roi_px_rect.y + roi_px_rect.height,
+            );
+            for (x0, y0, x1, y1, score) in
+                idx.detect_enclosing_regions(cursor_px, roi_tuple, full_buf)
+            {
+                let px_rect = crate::geometry::PixelRect::new(x0, y0, x1 - x0, y1 - y0);
+                let local = self.display.pixels_to_local_rect(px_rect);
+                if local.contains(local_pos) {
+                    raw.push(DetectionCandidate {
+                        rect: local,
+                        source: CandidateSource::VisualRegion,
+                        confidence: score,
+                        label: None,
+                    });
                 }
             }
         }

@@ -146,12 +146,12 @@ impl AppStore {
                 .title("选择默认截图保存位置")
                 .button_label("选择")
                 .directory(current);
-            if let Ok(Some(paths)) = pick_paths(dialog).await {
-                if let Some(dir) = paths.into_iter().next() {
-                    let s = dir.to_string_lossy().into_owned();
-                    self.update_config(|c| c.save_directory = Some(s));
-                    self.set_status("已更新默认保存目录");
-                }
+            if let Ok(Some(paths)) = pick_paths(dialog).await
+                && let Some(dir) = paths.into_iter().next()
+            {
+                let s = dir.to_string_lossy().into_owned();
+                self.update_config(|c| c.save_directory = Some(s));
+                self.set_status("已更新默认保存目录");
             }
         });
     }
@@ -498,6 +498,12 @@ impl AppStore {
 
     pub fn set_status(self, msg: impl Into<SharedString>) {
         self.last_status.set(Some(msg.into()));
+    }
+}
+
+impl Default for AppStore {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
