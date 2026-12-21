@@ -17,6 +17,7 @@ pub enum IconName {
     Check,
     ChevronDown,
     Refresh,
+    Mosaic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +53,7 @@ fn raw_svg(name: IconName) -> &'static str {
         IconName::Check => include_str!("../../assets/icons/check.svg"),
         IconName::ChevronDown => include_str!("../../assets/icons/chevron-down.svg"),
         IconName::Refresh => include_str!("../../assets/icons/refresh.svg"),
+        IconName::Mosaic => include_str!("../../assets/icons/mosaic.svg"),
     }
 }
 

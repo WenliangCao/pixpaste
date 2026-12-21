@@ -1,6 +1,7 @@
-//! Styled `Button`, `IconButton`, and `ToolbarButton` wrapping `nsh_base::button()`.
+//! Styled `Button`, `IconButton` and `ToolbarButton` wrapping `nsh_base::button()`, and
+//! `ToolbarToggle` wrapping `nsh_base::toggle()`.
 
-use nsh_base::button;
+use nsh_base::{button, toggle};
 use nsh_core::prelude::*;
 
 use super::icon::{IconName, IconSize, icon};
@@ -128,6 +129,66 @@ pub fn icon_button(
         })
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
         .child(icon(ic, IconSize::Md, fg_fn))
+}
+
+/// A tool of the Capture Action Toolbar that is on or off, shown filled with the accent
+/// while on. Laid out as [`toolbar_button`].
+pub fn toolbar_toggle(
+    ic: IconName,
+    label: &'static str,
+    shortcut_hint: &'static str,
+    on: impl Fn() -> bool + Copy + 'static,
+    on_change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
+    let fg_fn = move || {
+        if on() {
+            ui_tokens().primary_foreground
+        } else {
+            ui_tokens().foreground
+        }
+    };
+    let hint_fn = move || {
+        if on() {
+            ui_tokens().primary_foreground.opacity(0.75)
+        } else {
+            ui_tokens().muted_foreground
+        }
+    };
+
+    toggle()
+        .pressed(on)
+        .accessibility_label(label)
+        .on_change(move |next: &bool| on_change(*next))
+        .h(px(30.0))
+        .px(px(9.0))
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .rounded(move || ui_tokens().radius_control)
+        .bg(move || ui_tokens().ghost_hover.opacity(0.0))
+        .cursor_pointer()
+        .transition_all()
+        .duration(Motion::INSTANT)
+        .hover(move |s| s.bg(move || ui_tokens().ghost_hover))
+        .aria_pressed(move |s| s.bg(move || ui_tokens().primary))
+        .active(|s| {
+            let s = s.opacity(0.85);
+            if reduce_motion() { s } else { s.scale(0.96) }
+        })
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
+        .child(icon(ic, IconSize::Sm, fg_fn))
+        .child(
+            text(label)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(fg_fn),
+        )
+        .child(
+            text(shortcut_hint)
+                .text_size(px(10.5))
+                .font_family("ui-monospace")
+                .text_color(hint_fn),
+        )
 }
 
 /// Compact floating Capture Action Toolbar button (icon + label + subtle shortcut hint).

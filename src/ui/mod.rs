@@ -14,7 +14,9 @@ pub mod switch;
 pub mod tokens;
 
 pub use badge::{BadgeTone, kbd, status_badge};
-pub use button::{ButtonSize, ButtonVariant, action_button, icon_button, toolbar_button};
+pub use button::{
+    ButtonSize, ButtonVariant, action_button, icon_button, toolbar_button, toolbar_toggle,
+};
 pub use icon::{IconName, IconSize, icon};
 pub use keys::{focus_with_window, key_code};
 pub use select::select_field;
