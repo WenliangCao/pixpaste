@@ -1,28 +1,28 @@
 # Pixpaste
 
-**Pixpaste** is an ultra-lightweight, native, future-open-source screenshot and screen-pinning tool built with **Rust**, **Native Shell (NSH)**, and **macOS native frameworks** (`ScreenCaptureKit`, `CoreGraphics`, `CoreAnimation`, `ImageIO`, `Accessibility`).
+**Pixpaste** is an ultra-lightweight, native, future-open-source screenshot and screen-pinning tool built with **Rust**, **Native Shell (NSH)**, and macOS system services (`ScreenCaptureKit`, Accessibility) reached only through safe interfaces: the repository contains no `unsafe` code, and `unsafe_code = "forbid"` keeps it that way.
 
 Designed as a modern, open, first-principles alternative to Snipaste — preserving its effortless capture, smart auto-selection, and floating pin ergonomics while slashing idle memory footprint by **~11×** (`14 MB` vs Snipaste's `154–184 MB` on Apple Silicon).
 
 ## Phase 1 Features
 
-- **Near-Instant Global Shortcut Capture**: Native Carbon global hotkey (`F1` default, customizable in Preferences) triggers parallel `ScreenCaptureKit` capture (`~29 ms` warm on `2940×1912` Retina) with zero-copy `CGImage → CALayer` presentation.
+- **Near-Instant Global Shortcut Capture**: Native Carbon global hotkey (`F1` default, customizable in Preferences) freezes every display at once through `ScreenCaptureKit` (`~64 ms` warm on one `2940×1912` Retina display, window list included).
 - **3-Tier Smart Auto-Selection** (no lag, works even without Accessibility permission):
-  1. **Tier 1 (Windows)**: `< 1 ms` front-to-back `CGWindowList` snapshot with opaque occlusion solving.
+  1. **Tier 1 (Windows)**: front-to-back window list with occlusion solving.
   2. **Tier 2 (Accessibility UI Elements)**: Optional coalesced background-thread `AXUIElement` ancestor probe (never stalls 120Hz cursor tracking).
-  3. **Tier 3 (Pure-Rust Visual Boundary Detector)**: Summed-Area Table (Integral Image) O(1) continuous-border detector (`~30 µs/query`) with 1px full-resolution edge snapping for cards, images, modals, buttons, and web/canvas regions.
+  3. **Tier 3 (Pure-Rust Visual Boundary Detector)**: Summed-Area Table (Integral Image) O(1) continuous-border detector (`~54 µs/query`) with 1px full-resolution edge snapping for cards, images, modals, buttons, and web/canvas regions.
   - Press `Tab` / `Shift+Tab` or scroll wheel while hovering to smoothly step across the candidate hierarchy (`Element ↔ Region ↔ Window ↔ Display`).
 - **Precision Manual Selection & Pixel Magnifier**:
   - Click-and-drag selection (`Shift` for 1:1 square), move interior, 8-handle resize with seamless edge flipping.
   - 13×9 nearest-neighbor physical pixel magnifier (loupe) with live `X, Y`, `W × H`, and `#RRGGBB` / `RGB` color readout (`C` to copy color, `Shift` toggles format).
   - 1pt / 1-physical-pixel keyboard nudging (`Arrows` / `WASD`, `Option` for 1 physical pixel, `Shift` to resize).
 - **Lossless Export & Clipboard**:
-  - Hardware-accelerated `ImageIO` PNG / TIFF / JPEG saving and `NSPasteboard` lossless PNG + TIFF copy, preserving **Display P3 / sRGB ICC color profiles** and **Retina DPI metadata**.
+  - PNG / TIFF / JPEG saving and lossless PNG + TIFF copy in **sRGB**, with **Retina DPI metadata**. Colors only a wide-gamut (Display P3) screen can show are clipped to sRGB.
 - **Independent Always-On-Top Floating Pins (贴图)**:
-  - Opens at exact captured screen coordinates (zero visual jump), native 120Hz OS dragging, scroll-to-zoom (`25%–500%`), `Option + Scroll` opacity (`20%–100%`), double-click / `Esc` / `⌘W` to close, and native right-click menu.
+  - Opens at exact captured screen coordinates (zero visual jump), dragging by the system, scroll-to-zoom (`25%–500%`), `Option + Scroll` opacity (`20%–100%`), double-click / `Esc` / `⌘W` to close, and native right-click menu.
 - **Extreme Efficiency**:
   - Pure Rust + NSH (`default-features = false`, zero JS VM, zero WebView, menu-bar accessory app).
-  - **14 MB** idle physical footprint, **0.0%** idle CPU, immediate buffer reclamation after every capture or closed pin.
+  - **14 MB** idle physical footprint, **0.0%** idle CPU. After a capture macOS keeps about 40 MB cached for reuse; it does not grow with further captures.
 
 ## Keyboard Shortcuts
 
@@ -47,14 +47,14 @@ Designed as a modern, open, first-principles alternative to Snipaste — preserv
 
 ### Prerequisites
 
-- macOS 14.0+ (Apple Silicon or Intel; macOS 15.2+ / 26+ unlocks fastest single-call `SCScreenshotManager` path & Liquid Glass)
-- Rust toolchain (`cargo` / `rustc`)
+- macOS 14.0+ (Apple Silicon or Intel; Liquid Glass on macOS 26+)
+- Rust, with the [`huacnlee/cargo`](https://github.com/huacnlee/cargo) build of Cargo (`cargo -V` names it); see [`AGENTS.md`](AGENTS.md)
 - Optional: [NSH CLI](https://nsh.dev) (`nsh`) for `.app` packaging
 
 ### Build, Run & Test
 
 ```sh
-# Run all unit, macOS ImageIO, and NSH Headless UI integration tests
+# Run the unit tests and the headless UI tests
 cargo test --workspace
 
 # Run Pixpaste in release mode (menu bar resident)

@@ -27,6 +27,16 @@ All presentation code consumes semantic tokens via `nsh_base::theme()` and `crat
 | `success` | `#1E8E3E` | `#30D158` | Granted permission pill, copy/save confirmation |
 | `warning` | `#B26A00` | `#FFD60A` | Missing optional permission (Accessibility) |
 
+The capture overlay and pins lie over arbitrary pictures, so their tokens are the same in light and dark:
+
+| Role | Value | Usage |
+| --- | --- | --- |
+| `capture_dim` | `#000000` 0.40α | Everything outside the selection |
+| `capture_accent`, `capture_contrast`, `capture_handle` | `#0A84FF`, `#000000` 0.35α, `#FFFFFF` | Selection outline, its contrast line, resize handles |
+| `hud_border`, `hud_foreground`, `hud_muted_foreground` | `#FFFFFF` 0.18α, `#F5F5FA`, `#A6A6B3` | Size badge and magnifier labels |
+| `magnifier_grid`, `magnifier_void` | `#FFFFFF` 0.12α, `#1F1F24` | Magnifier grid, cells beyond the screen edge |
+| `pin_border`, `pin_border_hover` | `#80808C` 0.25α, `#0A84FF` 0.85α | Hairline around a pinned image |
+
 ## 3. Typography, Spacing & Radius Scale
 
 - **Typography**: System UI sans (`SF Pro` on macOS) for controls; system monospace (`SF Mono`, tabular numerals) for `W × H`, `X, Y`, `#RRGGBB`, and shortcut pills.
@@ -57,7 +67,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 - `select`: Styled `Select` wrapping `nsh_base::select()` with styled trigger, glass/popover popup, and focus/selected item states.
 - `badge`: `StatusBadge` (`Success`, `Warning`, `Neutral`, `Accent`) and `Kbd` shortcut keycap.
 - `surface`: `Card`, `SectionHeader`, `SettingRow`, `Separator`, `FloatingToolbarSurface`.
-- `toast`: Transient feedback pill.
+- `keys`: Physical key codes and focusing a view together with its window.
 
 ## 6. Motion Tokens
 
@@ -118,10 +128,14 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
   - `+` / `-` / `0` (or Scroll): Zoom in / out / reset 100%
   - `Alt + Scroll`: Adjust opacity
 
-## 9. Finishing Checklist (Verified Before Delivery)
+## 9. Finishing Checklist
 
-- [ ] Light and Dark appearance verified visually on running app
-- [ ] Zero raw hex colors in `src/screens/` or feature presentation code
-- [ ] Every `nsh_base` part (`switch` track/thumb, `select` trigger/popup/item, `button` hover/active/focus) styled and verified
-- [ ] Every motion inventory line verified in running app
-- [ ] Keyboard navigation and accessibility labels verified in Headless tests and live app
+Last run on 2026-12-21, macOS 27, one Retina display:
+
+- [x] Light and dark appearance of all four settings tabs, checked on screenshots of the running app
+- [x] Zero raw hex colors in `src/screens/`
+- [x] Capture overlay: smart candidate, dimming, size badge and magnifier, checked on a real capture
+- [ ] Every `nsh_base` part styled: resting states checked; hover, pressed and focus not checked one by one
+- [ ] Motion inventory and reduced motion on the running app
+- [ ] Mouse drag on the real overlay and on a real pin (covered by headless tests only)
+- [ ] Several displays, and the real save dialog

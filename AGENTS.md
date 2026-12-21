@@ -42,8 +42,8 @@ pgrep -fl 'Pixpaste.app/Contents/MacOS/Pixpaste'
 
 ## 已知欠账
 
-以下是 Phase 1 代码与上述规矩不符的地方，修完一项删一项，不得新增：
+修完一项删一项，不得新增：
 
-- `src/platform/macos/` 和 `tests/app.rs` 里还有 `unsafe`。清零后在 `Cargo.toml` 设置 `[workspace.lints.rust] unsafe_code = "forbid"`，并让各 crate 继承。
-- `cargo fmt --all --check` 和 `cargo clippy ... -D warnings` 尚未通过。
-- `DESIGN.md` 的 Finishing checklist 尚未逐项验证。
+- 字号散落在代码里，没有统一的字号 token，部分小于 12pt。先在 `src/ui/tokens.rs` 定好字号，再替换。
+- `src/screens/settings.rs` 直接用 `nsh_base` 的 `tab` / `tabs`，应当先在 `src/ui/` 包一层。
+- `DESIGN.md` 第 9 节还有未勾选的项。
