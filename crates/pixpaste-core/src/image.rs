@@ -10,7 +10,9 @@ use crate::config::ImageFormat;
 use crate::detect::{PixelBufferRef, PixelFormat};
 use crate::geometry::PixelRect;
 
-/// Opaque 8-bit sRGB RGBA pixels, rows top to bottom with no padding. Clones share them.
+/// 8-bit sRGB RGBA pixels with straight (not premultiplied) alpha, rows top to bottom with
+/// no padding. Clones share them. A capture of the screen is opaque; a window cut out of it
+/// is clear outside its rounded corners.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RgbaImage {
     width: u32,
@@ -49,6 +51,56 @@ impl RgbaImage {
             height,
             pixels: Arc::new(pixels),
         })
+    }
+
+    /// Wraps `pixels` whose color is multiplied by their alpha, as Core Graphics draws them.
+    pub fn from_premultiplied(
+        width: u32,
+        height: u32,
+        mut pixels: Vec<u8>,
+    ) -> Result<Self, String> {
+        for p in pixels.as_chunks_mut::<4>().0 {
+            let alpha = u32::from(p[3]);
+            if alpha < 255 {
+                for c in &mut p[..3] {
+                    *c = match alpha {
+                        0 => 0,
+                        a => ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8,
+                    };
+                }
+            }
+        }
+        Self::new(width, height, pixels)
+    }
+
+    /// `self`, a frozen capture of a window's frame, with the window cut out: clear where
+    /// `window` (the window alone, the same size) is clear, and the window's own pixels
+    /// within `edge` pixels of the frame, where the screen draws the window's border over
+    /// it. Elsewhere the frozen pixels stay, so the moment captured is kept.
+    pub fn cut_out(&self, window: &Self, edge: u32) -> Result<Self, String> {
+        if (window.width, window.height) != (self.width, self.height) {
+            return Err(format!(
+                "the window is {}x{}, the frozen frame {}x{}",
+                window.width, window.height, self.width, self.height
+            ));
+        }
+        let (width, height) = (self.width, self.height);
+        let near_edge =
+            |x: u32, y: u32| x < edge || y < edge || x + edge >= width || y + edge >= height;
+        let frozen = self.pixels.as_chunks::<4>().0;
+        let alone = window.pixels.as_chunks::<4>().0;
+        let mut pixels = Vec::with_capacity(self.pixels.len());
+        for (i, (frozen, alone)) in frozen.iter().zip(alone).enumerate() {
+            let (x, y) = (i as u32 % width, i as u32 / width);
+            let from_window = alone[3] < 255 || near_edge(x, y);
+            pixels.extend_from_slice(if from_window { alone } else { frozen });
+        }
+        Self::new(width, height, pixels)
+    }
+
+    /// Whether any pixel is not fully opaque.
+    pub fn has_alpha(&self) -> bool {
+        self.pixels.as_chunks::<4>().0.iter().any(|p| p[3] < 255)
     }
 
     pub fn width(&self) -> u32 {
@@ -139,13 +191,17 @@ impl RgbaImage {
         Ok(uri)
     }
 
-    /// The color channels alone: captures are opaque, so alpha carries nothing.
+    /// The color channels alone, over white where a pixel is not opaque.
     fn rgb(&self) -> Vec<u8> {
+        let over_white = |c: u8, a: u8| {
+            let (c, a) = (u32::from(c), u32::from(a));
+            ((c * a + 255 * (255 - a) + 127) / 255) as u8
+        };
         self.pixels
             .as_chunks::<4>()
             .0
             .iter()
-            .flat_map(|p| [p[0], p[1], p[2]])
+            .flat_map(|p| [0, 1, 2].map(|i| over_white(p[i], p[3])))
             .collect()
     }
 
@@ -153,7 +209,12 @@ impl RgbaImage {
         let per_meter = (dpi / 0.0254).round() as u32;
         let mut out = Vec::new();
         let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
-        encoder.set_color(png::ColorType::Rgb);
+        let alpha = self.has_alpha();
+        encoder.set_color(if alpha {
+            png::ColorType::Rgba
+        } else {
+            png::ColorType::Rgb
+        });
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_compression(png::Compression::Fast);
         encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
@@ -163,7 +224,11 @@ impl RgbaImage {
             unit: png::Unit::Meter,
         }));
         let mut writer = encoder.write_header()?;
-        writer.write_image_data(&self.rgb())?;
+        if alpha {
+            writer.write_image_data(&self.pixels)?;
+        } else {
+            writer.write_image_data(&self.rgb())?;
+        }
         writer.finish()?;
         Ok(out)
     }
@@ -178,12 +243,13 @@ impl RgbaImage {
             density: (density, density),
             unit: jpeg_encoder::PixelDensityUnit::Inches,
         });
+        // JPEG has no alpha: clear corners turn white.
         encoder
             .encode(
-                &self.pixels,
+                &self.rgb(),
                 side(self.width)?,
                 side(self.height)?,
-                jpeg_encoder::ColorType::Rgba,
+                jpeg_encoder::ColorType::Rgb,
             )
             .map_err(|e| e.to_string())?;
         Ok(out)
@@ -191,7 +257,7 @@ impl RgbaImage {
 
     fn encode_tiff(&self, dpi: f64) -> tiff::TiffResult<Vec<u8>> {
         use tiff::encoder::{Compression, Rational, TiffEncoder, colortype};
-        use tiff::tags::ResolutionUnit;
+        use tiff::tags::{ExtraSamples, ResolutionUnit};
 
         let mut out = std::io::Cursor::new(Vec::new());
         let mut encoder = TiffEncoder::new(&mut out)?.with_compression(Compression::Lzw);
@@ -203,7 +269,14 @@ impl RgbaImage {
                 d: 1,
             },
         );
-        image.write_data(&self.rgb())?;
+        if self.has_alpha() {
+            // RGB plus one unassociated alpha sample: RGBA8 alone does not say what its
+            // fourth sample is.
+            image.extra_samples(&[ExtraSamples::UnassociatedAlpha])?;
+            image.write_data(&self.pixels)?;
+        } else {
+            image.write_data(&self.rgb())?;
+        }
         Ok(out.into_inner())
     }
 }
@@ -218,6 +291,69 @@ mod tests {
             .flat_map(|y| (0..width).flat_map(move |x| [x as u8, y as u8, 200, 255]))
             .collect();
         RgbaImage::new(width, height, pixels).unwrap()
+    }
+
+    /// A 6x6 frame: frozen pixels are gray, the window alone is blue, with its top left
+    /// corner clear and the next pixel half covered (premultiplied, as captured).
+    fn frozen_and_window() -> (RgbaImage, RgbaImage) {
+        let frozen = RgbaImage::new(6, 6, [90, 90, 90, 255].repeat(36)).unwrap();
+        let mut alone = [0, 0, 200, 255].repeat(36);
+        alone[..4].copy_from_slice(&[0, 0, 0, 0]);
+        alone[4..8].copy_from_slice(&[0, 0, 100, 128]);
+        (frozen, RgbaImage::from_premultiplied(6, 6, alone).unwrap())
+    }
+
+    fn pixel(image: &RgbaImage, x: u32, y: u32) -> [u8; 4] {
+        let at = (y * image.width + x) as usize * 4;
+        image.pixels[at..at + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn premultiplied_color_is_divided_by_its_alpha() {
+        let (_, window) = frozen_and_window();
+        assert_eq!(pixel(&window, 0, 0), [0, 0, 0, 0]);
+        assert_eq!(pixel(&window, 1, 0), [0, 0, 199, 128]);
+        assert_eq!(pixel(&window, 2, 0), [0, 0, 200, 255]);
+    }
+
+    #[test]
+    fn a_cut_out_is_clear_outside_the_window_and_keeps_the_frozen_inside() {
+        let (frozen, window) = frozen_and_window();
+        let cut = frozen.cut_out(&window, 1).unwrap();
+        assert!(cut.has_alpha());
+        assert_eq!(pixel(&cut, 0, 0), [0, 0, 0, 0]);
+        assert_eq!(pixel(&cut, 1, 0), [0, 0, 199, 128]);
+        // The border ring comes from the window alone, the rest from the frozen frame.
+        assert_eq!(pixel(&cut, 5, 3), [0, 0, 200, 255]);
+        assert_eq!(pixel(&cut, 3, 5), [0, 0, 200, 255]);
+        assert_eq!(pixel(&cut, 1, 1), [90, 90, 90, 255]);
+        assert_eq!(pixel(&cut, 4, 4), [90, 90, 90, 255]);
+        assert!(frozen.cut_out(&gradient(6, 5), 1).is_err());
+    }
+
+    #[test]
+    fn png_and_tiff_keep_the_clear_corners_and_jpeg_turns_them_white() {
+        let (frozen, window) = frozen_and_window();
+        let cut = frozen.cut_out(&window, 1).unwrap();
+
+        let png = cut.encode(ImageFormat::Png, 2.0, 92).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+            .read_info()
+            .unwrap();
+        let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut decoded).unwrap();
+        assert_eq!(decoded, *cut.pixels);
+
+        let tiff = cut.encode(ImageFormat::Tiff, 2.0, 92).unwrap();
+        let mut decoder = tiff::decoder::Decoder::new(std::io::Cursor::new(tiff)).unwrap();
+        assert_eq!(decoder.colortype().unwrap(), tiff::ColorType::RGBA(8));
+        let tiff::decoder::DecodingResult::U8(decoded) = decoder.read_image().unwrap() else {
+            panic!("8-bit samples expected");
+        };
+        assert_eq!(decoded, *cut.pixels);
+
+        assert_eq!(cut.rgb()[..6], [255, 255, 255, 127, 127, 227]);
+        assert!(cut.encode(ImageFormat::Jpeg, 2.0, 92).is_ok());
     }
 
     #[test]
