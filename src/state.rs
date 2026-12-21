@@ -85,6 +85,8 @@ pub struct AppStore {
     pub pin_count: Signal<usize>,
     active_overlay: Signal<Option<ActiveOverlay>>,
     active_pins: Signal<Vec<ActivePin>>,
+    /// The latest registration of the capture shortcut; earlier ones answer late.
+    shortcut_attempt: Signal<u64>,
     /// The app: what must outlive the window it was started from belongs to it.
     owner: Owner,
 }
@@ -104,6 +106,7 @@ impl AppStore {
             pin_count: signal(0),
             active_overlay: signal(None),
             active_pins: signal(Vec::new()),
+            shortcut_attempt: signal(0),
             owner: Owner::current(),
         };
 
@@ -179,10 +182,13 @@ impl AppStore {
 
     /// Takes `new` as the capture shortcut, if there is one, and listens again.
     pub fn resume_shortcut(self, new: Option<String>) {
-        if let Some(new) = new {
-            self.update_config(|c| c.capture_shortcut = new);
+        match new {
+            // Registers the new keys.
+            Some(new) if self.config.with_untracked(|c| c.capture_shortcut != new) => {
+                self.update_config(|c| c.capture_shortcut = new);
+            }
+            _ => self.register_configured_shortcut(),
         }
-        self.register_configured_shortcut();
     }
 
     /// Register the configured global capture shortcut via NSH (Carbon `RegisterEventHotKey` on macOS).
@@ -192,8 +198,14 @@ impl AppStore {
         let answer = self
             .owner
             .run(|| register_global_shortcut(&stroke, move || self.start_capture()));
+        // A registration taken back before the system answered reports `false` too.
+        let attempt = self.shortcut_attempt.get_untracked() + 1;
+        self.shortcut_attempt.set(attempt);
         spawn(async move {
             let ok = answer.await;
+            if self.shortcut_attempt.get_untracked() != attempt {
+                return;
+            }
             self.shortcut_status.set(if ok {
                 ShortcutStatus::Active
             } else {

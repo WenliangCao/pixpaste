@@ -250,3 +250,23 @@ fn a_shortcut_is_recorded_from_the_keys_pressed() {
     app.press("通用").unwrap();
     app.wait_for("F6").unwrap();
 }
+
+#[test]
+fn closing_the_window_during_a_recording_ends_it_cleanly() {
+    // The engine catches a panic in a binding and goes on, so watch for one.
+    static PANICKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        PANICKED.store(true, std::sync::atomic::Ordering::SeqCst);
+        report(info);
+    }));
+
+    let mut app = start_desktop::<nsh_app_pixpaste::SettingsPreview>();
+    app.wait_for("F1").unwrap();
+    app.press("label:截图快捷键").unwrap();
+    app.wait_for("按下快捷键").unwrap();
+    app.press_window_close("settings-preview").unwrap();
+    app.wait_for_gone("按下快捷键", Duration::from_secs(2))
+        .unwrap();
+    assert!(!PANICKED.load(std::sync::atomic::Ordering::SeqCst));
+}

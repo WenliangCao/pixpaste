@@ -1,5 +1,6 @@
 //! Recording a global shortcut: press the button, then the keys.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use nsh_base::button;
@@ -30,11 +31,19 @@ pub fn shortcut_field(
     let recording = signal(false);
     let prompt = signal(SharedString::default());
     let root = element_ref();
+    // The field's signals go with its window; a recording can end after that, as it closes.
+    let field = Owner::current();
+    let active = Rc::new(Cell::new(false));
 
-    let end: Rc<dyn Fn(Option<String>)> = Rc::new(move |new| {
-        if recording.get_untracked() {
-            recording.set(false);
-            on_end(new);
+    let end: Rc<dyn Fn(Option<String>)> = Rc::new({
+        let active = Rc::clone(&active);
+        move |new| {
+            if active.replace(false) {
+                if field.is_live() {
+                    recording.set(false);
+                }
+                on_end(new);
+            }
         }
     });
     root.on_focus_out({
@@ -48,10 +57,12 @@ pub fn shortcut_field(
 
     let on_press = {
         let end = Rc::clone(&end);
+        let active = Rc::clone(&active);
         move || {
-            if recording.get_untracked() {
+            if active.get() {
                 end(None);
             } else {
+                active.set(true);
                 prompt.set("按下快捷键".into());
                 recording.set(true);
                 root.focus();
@@ -60,7 +71,7 @@ pub fn shortcut_field(
         }
     };
     let on_key_down = move |e: &KeyEvent| {
-        if !recording.get_untracked() || e.repeat {
+        if !active.get() || e.repeat {
             return;
         }
         let held = e.modifiers;
