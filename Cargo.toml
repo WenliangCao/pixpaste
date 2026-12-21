@@ -8,6 +8,12 @@ publish = false
 [workspace]
 members = [".", "crates/pixpaste-core"]
 
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[lints]
+workspace = true
+
 [dependencies]
 pixpaste-core = { path = "crates/pixpaste-core" }
 nsh-core = { version = "0.10.1", default-features = false, features = ["svg"] }

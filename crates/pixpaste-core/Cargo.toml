@@ -5,6 +5,9 @@ edition = "2024"
 license = "MIT"
 description = "Platform-independent geometry, selection state machine, color sampling, and smart visual region detection for Pixpaste."
 
+[lints]
+workspace = true
+
 [dependencies]
 base64 = "0.22"
 jpeg-encoder = "0.7"
