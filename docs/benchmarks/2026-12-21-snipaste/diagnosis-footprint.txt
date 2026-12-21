@@ -1,0 +1,51 @@
+======================================================================
+Pixpaste [24074]: 64-bit    Footprint: 369 MB (16384 bytes per page)
+======================================================================
+
+  Dirty      Clean  Reclaimable    Regions    Category
+    ---        ---          ---        ---    ---
+ 319 MB        0 B        21 MB         21    Malloc Large
+  23 MB        0 B          0 B         13    Malloc Small
+  16 MB        0 B          0 B         14    Performance Tool Data
+1943 KB        0 B          0 B       1005    __DATA_DIRTY
+1624 KB        0 B          0 B       1024    __DATA
+1616 KB        0 B          0 B         14    Malloc Metadata
+ 928 KB        0 B      2832 KB         28    IOAccelerator (graphics)
+ 897 KB        0 B          0 B          1    page table
+ 624 KB        0 B          0 B          2    CoreServices
+ 533 KB        0 B          0 B        557    __AUTH
+ 528 KB        0 B        32 KB         20    Stack
+ 464 KB        0 B        64 KB         39    Untagged
+ 400 KB        0 B          0 B         11    Owned physical footprint (unmapped) (graphics)
+ 247 KB        0 B          0 B       2738    unused dyld shared cache area
+ 128 KB        0 B          0 B          1    Accelerate Framework
+ 112 KB        0 B          0 B          4    __TPRO_CONST
+  64 KB        0 B          0 B          2    IOAccelerator
+  64 KB        0 B          0 B          7    IOKit
+  54 KB        0 B          0 B          1    __OBJC_RW
+  48 KB        0 B          0 B          1    Activity Tracing
+  48 KB        0 B          0 B          1    Malloc Tiny
+  48 KB        0 B          0 B          3    CoreAnimation
+  32 KB        0 B          0 B          1    CG Image
+  32 KB        0 B          0 B          2    CoreGraphics
+  16 KB        0 B          0 B          1    Deferred Reclaim
+  16 KB        0 B          0 B          1    OS Alloc Once
+  16 KB        0 B          0 B          1    Foundation
+  16 KB        0 B          0 B          1    ColorSync
+    0 B        0 B       272 KB         10    IOSurface
+    0 B      21 MB          0 B         38    mapped file
+    0 B    8752 KB          0 B       1157    __TEXT
+    0 B     336 KB          0 B       1071    __DATA_CONST
+    0 B      64 KB          0 B          3    __LINKEDIT
+    0 B        0 B          0 B          1    __OBJC_RO
+    0 B        0 B          0 B          1    __FONT_DATA
+    0 B        0 B          0 B          1    __CTF
+    0 B        0 B          0 B       1063    __AUTH_CONST
+    0 B        0 B          0 B          3    Owned physical footprint (unmapped)
+    ---        ---          ---        ---    ---
+ 369 MB      30 MB        25 MB       8864    TOTAL
+
+Auxiliary data:
+    phys_footprint: 369 MB
+    phys_footprint_peak: 431 MB
+
