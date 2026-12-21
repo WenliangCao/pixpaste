@@ -18,6 +18,28 @@ pub enum ImageFormat {
 }
 
 impl ImageFormat {
+    pub const ALL: [Self; 3] = [Self::Png, Self::Jpeg, Self::Tiff];
+
+    /// The format a file name's extension asks for, any case.
+    pub fn from_path(path: &std::path::Path) -> Option<Self> {
+        let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+        match extension.as_str() {
+            "png" => Some(Self::Png),
+            "jpg" | "jpeg" => Some(Self::Jpeg),
+            "tif" | "tiff" => Some(Self::Tiff),
+            _ => None,
+        }
+    }
+
+    /// The extensions a file of this format may have, the usual one first.
+    pub const fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Png => &["png"],
+            Self::Jpeg => &["jpg", "jpeg"],
+            Self::Tiff => &["tiff", "tif"],
+        }
+    }
+
     pub const fn extension(self) -> &'static str {
         match self {
             Self::Png => "png",
@@ -141,15 +163,34 @@ impl AppConfig {
         }
     }
 
-    /// Generate a deterministic timestamped default filename (e.g. `Pixpaste_20261221_180530.png`).
-    pub fn default_filename(&self, timestamp_str: &str) -> String {
-        format!("Pixpaste_{timestamp_str}.{}", self.image_format.extension())
+    /// The name a capture is saved under, as Snipaste names them, from the local time it
+    /// was taken written as `2026-12-21_18-05-30`: `Pixpaste_2026-12-21_18-05-30.png`.
+    pub fn default_filename(&self, taken: &str) -> String {
+        format!("Pixpaste_{taken}.{}", self.image_format.extension())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_a_capture_as_snipaste_does_and_reads_the_format_from_a_name() {
+        let cfg = AppConfig {
+            image_format: ImageFormat::Jpeg,
+            ..AppConfig::default()
+        };
+        assert_eq!(
+            cfg.default_filename("2026-12-21_18-05-30"),
+            "Pixpaste_2026-12-21_18-05-30.jpg"
+        );
+        let format = |name: &str| ImageFormat::from_path(std::path::Path::new(name));
+        assert_eq!(format("/a/b.PNG"), Some(ImageFormat::Png));
+        assert_eq!(format("b.jpeg"), Some(ImageFormat::Jpeg));
+        assert_eq!(format("b.tif"), Some(ImageFormat::Tiff));
+        assert_eq!(format("b.gif"), None);
+        assert_eq!(format("b"), None);
+    }
 
     #[test]
     fn round_trips_json_and_defaults_missing_fields() {
