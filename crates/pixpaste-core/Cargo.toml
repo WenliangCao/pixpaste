@@ -1,0 +1,12 @@
+[package]
+name = "pixpaste-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Platform-independent geometry, selection state machine, color sampling, and smart visual region detection for Pixpaste."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
