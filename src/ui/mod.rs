@@ -1,0 +1,20 @@
+//! Pixpaste styled UI foundation built on `nsh_base` and semantic Theme Tokens.
+//!
+//! Every screen composes exclusively from this module — zero raw hex colors,
+//! consistent radii, typography, focus rings, and motion across Light & Dark modes.
+
+pub mod badge;
+pub mod button;
+pub mod icon;
+pub mod select;
+pub mod surface;
+pub mod switch;
+pub mod tokens;
+
+pub use badge::{BadgeTone, kbd, status_badge};
+pub use button::{ButtonSize, ButtonVariant, action_button, icon_button, toolbar_button};
+pub use icon::{IconName, IconSize, icon};
+pub use select::select_field;
+pub use surface::{card, floating_toolbar, section_header, separator, setting_row};
+pub use switch::switch_control;
+pub use tokens::{Motion, UiTokens, ui_tokens};

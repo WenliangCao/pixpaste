@@ -41,3 +41,9 @@ nsh-platform-windows = { version = "0.10.1", default-features = false, features 
 nsh-engine = { version = "0.10.1", default-features = false }
 nsh-testing = { version = "0.10.1", default-features = false }
 
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = 3
+

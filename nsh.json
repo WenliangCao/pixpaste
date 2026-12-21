@@ -1,8 +1,25 @@
 {
   "name": "Pixpaste",
-  "id": "com.example.pixpaste",
-  "version": "1.0.0",
+  "id": "io.pixpaste.app",
+  "version": "0.1.0",
   "build": 1,
+  "appearance": "system",
+  "singleInstance": true,
   "rust": ".",
-  "root": "App"
+  "root": "App",
+  "application": {
+    "quitMode": "explicit"
+  },
+  "macos": {
+    "activationPolicy": "accessory"
+  },
+  "capabilities": {
+    "application": true,
+    "picker": true,
+    "windows": {
+      "overlay": true,
+      "levels": ["normal", "floating", "aboveDock", "screenSaver"]
+    }
+  }
 }
+
