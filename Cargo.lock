@@ -100,6 +100,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "apple-cf"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "799ab3415228df60c174342065a1c8270ddeaaa35770b2e4ec7a3f63def6199c"
+dependencies = [
+ "doom-fish-utils",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -131,6 +140,16 @@ name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
+
+[[package]]
+name = "axuielement"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8610e4241bde4cd1f5f8856d85058d4dc34aa16d743299088633d6303c8d4457"
+dependencies = [
+ "apple-cf",
+ "doom-fish-utils",
+]
 
 [[package]]
 name = "base62"
@@ -541,6 +560,12 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "doom-fish-utils"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ae0c359a5058039843557499a8a8704d8fd8c71f9d02c49aec64a3cf06a4baf"
 
 [[package]]
 name = "either"
@@ -1769,6 +1794,7 @@ dependencies = [
 name = "nsh-app-pixpaste"
 version = "0.1.0"
 dependencies = [
+ "axuielement",
  "block2",
  "chrono",
  "dispatch2",
