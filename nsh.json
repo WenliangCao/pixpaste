@@ -11,7 +11,11 @@
     "quitMode": "explicit"
   },
   "macos": {
-    "activationPolicy": "accessory"
+    "activationPolicy": "accessory",
+    "infoPlist": {
+      "CFBundleDevelopmentRegion": "zh_CN",
+      "CFBundleLocalizations": ["zh-Hans", "en"]
+    }
   },
   "capabilities": {
     "application": true,
