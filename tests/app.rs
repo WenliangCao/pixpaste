@@ -22,20 +22,14 @@ fn settings_tabs_selects_switches_and_reset_work_end_to_end() {
     app.wait_for("登录时启动").unwrap();
     app.wait_for("F1").unwrap();
 
-    // 2. Open the Global Shortcut Select and choose Option+A.
-    app.press("label:截图快捷键").unwrap();
-    app.wait_for("⌥A").unwrap();
-    app.press("⌥A").unwrap();
-    app.wait_for_gone("F2", Duration::from_secs(2)).unwrap();
-
-    // 3. Switch to Smart Detection tab and toggle switches.
+    // 2. Switch to the capture tab and toggle its switches.
     app.press("截图").unwrap();
     app.wait_for("自动识别").unwrap();
     app.wait_for("画面区域").unwrap();
     app.press("label:识别画面区域").unwrap();
     app.press("label:放大镜").unwrap();
 
-    // 4. Switch to Save & Pin tab, test both Select popups and Pin switches.
+    // 3. Switch to Save & Pin tab, test both Select popups and Pin switches.
     app.press("保存与贴图").unwrap();
     app.wait_for("默认位置").unwrap();
     app.press("label:图片格式").unwrap();
@@ -50,11 +44,11 @@ fn settings_tabs_selects_switches_and_reset_work_end_to_end() {
     app.press("label:双击贴图关闭").unwrap();
     app.press("label:滚轮缩放贴图").unwrap();
 
-    // 5. Switch to Permissions & About tab.
+    // 4. Switch to Permissions & About tab.
     app.press("权限").unwrap();
     app.wait_for("屏幕录制").unwrap();
 
-    // 6. Reset defaults restores F1 and updates status footer.
+    // 5. Reset defaults restores F1 and updates status footer.
     app.press("恢复默认").unwrap();
     app.press("通用").unwrap();
     app.wait_for("F1").unwrap();
@@ -226,4 +220,33 @@ fn pinning_a_region_leaves_it_where_it_was() {
         .find(|id| id.starts_with("pixpaste-pin-"))
         .unwrap();
     assert_eq!(window_frame(&mut app, &id), (40.0, 30.0, 220.0, 140.0));
+}
+
+#[test]
+fn a_shortcut_is_recorded_from_the_keys_pressed() {
+    let mut app = start_desktop::<nsh_app_pixpaste::SettingsPreview>();
+    let field = "label:截图快捷键";
+    app.wait_for("F1").unwrap();
+
+    // A bare letter would be taken from every other app. Escape keeps the old keys.
+    app.press(field).unwrap();
+    app.wait_for("按下快捷键").unwrap();
+    app.press_key("k").unwrap();
+    app.wait_for("需要加 ⌃、⌥ 或 ⌘").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for("F1").unwrap();
+
+    app.press(field).unwrap();
+    app.press_key("alt+shift+k").unwrap();
+    app.wait_for("Alt+Shift+K").unwrap();
+    app.press(field).unwrap();
+    app.press_key("f6").unwrap();
+    app.wait_for("F6").unwrap();
+
+    // Going elsewhere ends a recording too.
+    app.press(field).unwrap();
+    app.wait_for("按下快捷键").unwrap();
+    app.press("权限").unwrap();
+    app.press("通用").unwrap();
+    app.wait_for("F6").unwrap();
 }

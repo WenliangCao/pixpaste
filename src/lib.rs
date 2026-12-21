@@ -18,6 +18,7 @@ use nsh_core::prelude::*;
 
 use crate::state::AppStore;
 use crate::ui::icon::{TRAY_ICON_SVG, svg_data_uri};
+use crate::ui::shortcut_label;
 
 /// NSH native module registration (`nsh.json` `"rust"`).
 #[native_module("pixpaste/native")]
@@ -48,7 +49,7 @@ pub fn App() -> impl IntoElement {
 
     // Reactive menu bar tray: updates shortcut label and active pin count cleanly.
     effect(move || {
-        let shortcut_label = store.config.with(|c| c.capture_shortcut.to_uppercase());
+        let shortcut_label = store.config.with(|c| shortcut_label(&c.capture_shortcut));
         let pins = store.pin_count.get();
 
         let mut items = vec![

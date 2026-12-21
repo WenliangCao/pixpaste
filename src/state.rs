@@ -85,6 +85,8 @@ pub struct AppStore {
     pub pin_count: Signal<usize>,
     active_overlay: Signal<Option<ActiveOverlay>>,
     active_pins: Signal<Vec<ActivePin>>,
+    /// The app: what must outlive the window it was started from belongs to it.
+    owner: Owner,
 }
 
 impl AppStore {
@@ -102,6 +104,7 @@ impl AppStore {
             pin_count: signal(0),
             active_overlay: signal(None),
             active_pins: signal(Vec::new()),
+            owner: Owner::current(),
         };
 
         spawn(async move {
@@ -169,13 +172,26 @@ impl AppStore {
         });
     }
 
+    /// Lets the keys of the capture shortcut through while another one is recorded.
+    pub fn pause_shortcut(self) {
+        unregister_all_global_shortcuts();
+    }
+
+    /// Takes `new` as the capture shortcut, if there is one, and listens again.
+    pub fn resume_shortcut(self, new: Option<String>) {
+        if let Some(new) = new {
+            self.update_config(|c| c.capture_shortcut = new);
+        }
+        self.register_configured_shortcut();
+    }
+
     /// Register the configured global capture shortcut via NSH (Carbon `RegisterEventHotKey` on macOS).
     pub fn register_configured_shortcut(self) {
         unregister_all_global_shortcuts();
         let stroke = self.config.with_untracked(|c| c.capture_shortcut.clone());
-        let answer = register_global_shortcut(&stroke, move || {
-            self.start_capture();
-        });
+        let answer = self
+            .owner
+            .run(|| register_global_shortcut(&stroke, move || self.start_capture()));
         spawn(async move {
             let ok = answer.await;
             self.shortcut_status.set(if ok {

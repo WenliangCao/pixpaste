@@ -6,7 +6,7 @@
 use nsh_base::{SelectItem, tab, tabs};
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
-use pixpaste_core::config::{ImageFormat, SHORTCUT_PRESETS, SaveBehavior};
+use pixpaste_core::config::{ImageFormat, SaveBehavior};
 
 use crate::platform;
 use crate::session::default_save_dir;
@@ -14,7 +14,7 @@ use crate::state::{AppStore, ShortcutStatus};
 use crate::ui::{
     BadgeTone, ButtonSize, ButtonVariant, IconName, IconSize, Motion, action_button, card,
     detail_text, icon, kbd, section_header, select_field, separator, setting_row, setting_row_with,
-    status_badge, switch_control, ui_tokens,
+    shortcut_field, status_badge, switch_control, ui_tokens,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,11 +178,6 @@ fn tab_bar(active: Signal<SettingsTab>) -> impl IntoElement {
 }
 
 fn general_tab(store: AppStore) -> impl IntoElement {
-    let shortcut_items: Vec<SelectItem> = SHORTCUT_PRESETS
-        .iter()
-        .map(|(val, title)| SelectItem::new(*val, *title))
-        .collect();
-
     view()
         .gap(px(14.0))
         .child(
@@ -197,27 +192,11 @@ fn general_tab(store: AppStore) -> impl IntoElement {
                             move || store.shortcut_status.get() == ShortcutStatus::Conflict,
                             || status_badge("已被占用", || BadgeTone::Warning),
                         ))
-                        .child(select_field(
+                        .child(shortcut_field(
                             "截图快捷键",
-                            shortcut_items,
-                            move || {
-                                Some(SharedString::from(
-                                    store.config.with(|c| c.capture_shortcut.clone()),
-                                ))
-                            },
-                            move || {
-                                let cur = store.config.with(|c| c.capture_shortcut.clone());
-                                SHORTCUT_PRESETS
-                                    .iter()
-                                    .find(|(k, _)| *k == cur)
-                                    .map(|(_, label)| SharedString::from(*label))
-                                    .unwrap_or_else(|| SharedString::from(cur))
-                            },
-                            move |next| {
-                                if let Some(val) = next {
-                                    store.update_config(|c| c.capture_shortcut = val.to_string());
-                                }
-                            },
+                            move || store.config.with(|c| c.capture_shortcut.clone()),
+                            move || store.pause_shortcut(),
+                            move |new| store.resume_shortcut(new),
                         )),
                 ))
                 .child(separator())

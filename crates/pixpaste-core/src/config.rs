@@ -147,16 +147,6 @@ impl AppConfig {
     }
 }
 
-/// Curated, ergonomic macOS global shortcut presets.
-pub const SHORTCUT_PRESETS: &[(&str, &str)] = &[
-    ("f1", "F1"),
-    ("alt+a", "⌥A"),
-    ("mod+shift+1", "⌘⇧1"),
-    ("mod+shift+a", "⌘⇧A"),
-    ("ctrl+shift+a", "⌃⇧A"),
-    ("f2", "F2"),
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;

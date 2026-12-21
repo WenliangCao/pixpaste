@@ -8,6 +8,7 @@ pub mod button;
 pub mod icon;
 pub mod keys;
 pub mod select;
+pub mod shortcut;
 pub mod surface;
 pub mod switch;
 pub mod tokens;
@@ -17,6 +18,7 @@ pub use button::{ButtonSize, ButtonVariant, action_button, icon_button, toolbar_
 pub use icon::{IconName, IconSize, icon};
 pub use keys::{focus_with_window, key_code};
 pub use select::select_field;
+pub use shortcut::{shortcut_field, shortcut_label};
 pub use surface::{
     card, detail_text, floating_toolbar, section_header, separator, setting_row, setting_row_with,
 };

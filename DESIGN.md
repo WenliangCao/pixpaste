@@ -65,6 +65,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 - `button`: `Button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Sm`, `Md`) and `IconButton` wrapping `nsh_base::button()`.
 - `switch`: Styled `Switch` wrapping `nsh_base::switch()` with fully styled track & thumb parts.
 - `select`: Styled `Select` wrapping `nsh_base::select()` with styled trigger, glass/popover popup, and focus/selected item states.
+- `shortcut`: `shortcut_field` records a global shortcut from the keys pressed; `shortcut_label` writes one as the system does.
 - `badge`: `StatusBadge` (`Success`, `Warning`, `Neutral`, `Accent`) and `Kbd` shortcut keycap.
 - `surface`: `Card`, `SectionHeader`, `SettingRow` (optionally with a line for a value or prerequisite), `Separator`, `FloatingToolbarSurface`.
 - `keys`: Physical key codes and focusing a view together with its window.
@@ -97,7 +98,8 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 | Sidebar / tab navigation hover & press | Transition `INSTANT` (120ms) wash; `FAST` (160ms) press scale `0.98` | Instant fill |
 | Active tab indicator / selected tab background | Transition `BASE` (220ms) background & text color transition | Instant swap |
 | Switch toggle (smart detection, pin options, launch at login) | `nsh_base::switch()` track color + thumb translate (`FAST` 160ms) | Instant position |
-| Select popup open/close (shortcut preset, save format) | `nsh_base::select()` popup fade & slight rise (`BASE` 220ms) | Instant show/hide |
+| Shortcut recording starts and ends | Border & text color transition (`INSTANT` 120ms); the keys held show at once | Instant color change |
+| Select popup open/close (save format, save behavior) | `nsh_base::select()` popup fade & slight rise (`BASE` 220ms) | Instant show/hide |
 | Permission status badge refresh (Missing ↔ Granted) | Color & label transition (`BASE` 220ms) | Instant swap |
 | Buttons (Open System Settings, Choose Folder, Reset Defaults) | Hover wash `INSTANT` (120ms), press scale `0.96` `FAST` (160ms) | Color change only |
 
