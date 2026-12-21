@@ -207,6 +207,34 @@ fn a_drag_selects_a_region_and_cancelling_takes_two_steps() {
 }
 
 #[test]
+fn the_mosaic_tool_covers_a_dragged_area_until_command_z() {
+    let mut app = start_desktop::<OverlayPreview>();
+    app.wait_for(OVERLAY).unwrap();
+    // A click takes the window.
+    app.drag(OVERLAY, Point::default(), DragOptions::default())
+        .unwrap();
+    app.wait_for("440 × 280").unwrap();
+
+    app.press("打码").unwrap();
+    // From the center (200, 150), inside the window, to (240, 165).
+    app.drag(OVERLAY, point(px(40.0), px(15.0)), DragOptions::default())
+        .unwrap();
+    app.wait_for("label:打码区域").unwrap();
+    // The drag covered an area; the selection stayed.
+    app.wait_for("440 × 280").unwrap();
+    app.press_key("cmd+z").unwrap();
+    app.wait_for_gone("label:打码区域", Duration::from_secs(2))
+        .unwrap();
+
+    app.drag(OVERLAY, point(px(40.0), px(15.0)), DragOptions::default())
+        .unwrap();
+    app.wait_for("label:打码区域").unwrap();
+    app.press("复制").unwrap();
+    app.wait_for_gone(OVERLAY, Duration::from_secs(2)).unwrap();
+    app.wait_for("text:error: None").unwrap();
+}
+
+#[test]
 fn pinning_a_region_leaves_it_where_it_was() {
     let mut app = start_desktop::<OverlayPreview>();
     app.wait_for(OVERLAY).unwrap();

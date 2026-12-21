@@ -21,15 +21,15 @@ use pixpaste_core::{
 use tokio::sync::watch;
 
 use crate::platform::AxProbeWorker;
-use crate::session::CapturedDisplay;
+use crate::session::{CapturedDisplay, Mosaic};
 use crate::state::{AppStore, CaptureAction};
 use crate::ui::{
     ButtonVariant, IconName, Motion, floating_toolbar, focus_with_window, icon_button, key_code,
-    toolbar_button, ui_tokens,
+    toolbar_button, toolbar_toggle, ui_tokens,
 };
 
 /// The toolbar and the size badge until they are laid out.
-const TOOLBAR_SIZE: Size2f = Size2f::new(284.0, 42.0);
+const TOOLBAR_SIZE: Size2f = Size2f::new(360.0, 42.0);
 const BADGE_SIZE: Size2f = Size2f::new(120.0, 24.0);
 /// Below this side, handles would cover the selection.
 const MIN_SIDE_WITH_HANDLES: f64 = 12.0;
@@ -63,6 +63,8 @@ pub fn capture_overlay_view(
         SignalEquals::Never,
     );
     let color_format = signal(ColorFormat::HexUpper);
+    // Oldest first; they belong to this display's capture.
+    let mosaics = signal(Vec::<Mosaic>::new());
     let refresh = candidate_refresh(store, overlay, &display);
     refresh();
 
@@ -84,7 +86,9 @@ pub fn capture_overlay_view(
                     .iter()
                     .find(|(_, frame)| frame.approx_eq(global, WINDOW_FRAME_SLACK))
                     .map(|(id, _)| *id);
-                store.finish_capture(&display, rect, window, action);
+                mosaics.with_untracked(|m| {
+                    store.finish_capture(&display, rect, window, m, action);
+                });
             }
         }
     };
@@ -96,6 +100,7 @@ pub fn capture_overlay_view(
         .child(surface(
             store,
             overlay,
+            mosaics,
             color_format,
             &display,
             refresh,
@@ -107,7 +112,7 @@ pub fn capture_overlay_view(
         }))
         .child(when(
             move || settled.get(),
-            move || toolbar(store, active, bounds, run.clone()),
+            move || toolbar(store, overlay, active, bounds, run.clone()),
         ))
 }
 
@@ -160,6 +165,7 @@ fn candidate_refresh(
 fn surface(
     store: AppStore,
     overlay: Signal<OverlayState>,
+    mosaics: Signal<Vec<Mosaic>>,
     color_format: Signal<ColorFormat>,
     display: &Arc<CapturedDisplay>,
     refresh: Rc<dyn Fn()>,
@@ -181,10 +187,12 @@ fn surface(
         let refresh = Rc::clone(&refresh);
         Rc::new(move || {
             let mut exits = false;
-            overlay.update(|o| exits = o.selection.on_cancel() == SelectionAction::ExitCapture);
+            overlay.update(|o| exits = o.cancel() == SelectionAction::ExitCapture);
             if exits {
                 store.cancel_capture();
             } else {
+                // The mosaics went with the selection they were made in.
+                mosaics.set(Vec::new());
                 refresh();
             }
         })
@@ -214,7 +222,11 @@ fn surface(
         move |e: &PressEvent| {
             root.focus();
             let mut action = SelectionAction::None;
-            overlay.update(|o| action = o.selection.on_mouse_down(at(e.position), e.clicks));
+            overlay.update(|o| {
+                if !o.begin_mosaic(at(e.position)) {
+                    action = o.selection.on_mouse_down(at(e.position), e.clicks);
+                }
+            });
             if action == SelectionAction::QuickCopy
                 && store.config.with_untracked(|c| c.double_click_to_copy)
             {
@@ -224,16 +236,34 @@ fn surface(
     };
     let on_touch = {
         let refresh = Rc::clone(&refresh);
+        let display = Arc::clone(display);
         move |e: &TouchEvent| {
             let Some(to) = e.points.first().map(|p| at(p.page)) else {
                 return;
             };
+            let drawing = overlay.with_untracked(OverlayState::is_drawing_mosaic);
             match e.phase {
                 TouchPhase::Start => {}
+                TouchPhase::Move if drawing => overlay.update(|o| o.drag_mosaic(to)),
                 TouchPhase::Move => overlay.update(|o| {
                     let square = color_format.get_untracked() == ColorFormat::Rgb;
                     o.selection.on_mouse_move(to, square);
                 }),
+                TouchPhase::End | TouchPhase::Cancel if drawing => {
+                    let mut covered = None;
+                    overlay.update(|o| {
+                        o.drag_mosaic(to);
+                        covered = o.end_mosaic();
+                    });
+                    if e.phase == TouchPhase::End
+                        && let Some(rect) = covered
+                    {
+                        match display.mosaic(rect) {
+                            Ok(m) => mosaics.update(|all| all.push(m)),
+                            Err(e) => log::error!("Mosaic failed: {e}"),
+                        }
+                    }
+                }
                 TouchPhase::End | TouchPhase::Cancel => {
                     overlay.update(|o| {
                         o.selection.on_mouse_up(to);
@@ -277,6 +307,10 @@ fn surface(
                 "KeyC" => copy_color(store, overlay, color_format, &display),
                 "KeyT" | "F3" => run(CaptureAction::Pin),
                 "KeyS" if m.cmd => run(CaptureAction::Save),
+                "KeyM" if !m.cmd => overlay.update(OverlayState::toggle_mosaic_tool),
+                "KeyZ" if m.cmd => mosaics.update(|all| {
+                    all.pop();
+                }),
                 "KeyA" if m.cmd => overlay.update(|o| {
                     o.selection.select_all();
                 }),
@@ -302,7 +336,7 @@ fn surface(
         .capture_keys(KeyCapture::All)
         .label("截图选区")
         .cursor(move || {
-            overlay.with(|o| match o.selection.cursor_hint() {
+            overlay.with(|o| match o.cursor_hint() {
                 CursorHint::Crosshair => Cursor::Crosshair,
                 CursorHint::Move => Cursor::Grab,
                 CursorHint::ResizeEw => Cursor::EwResize,
@@ -319,6 +353,15 @@ fn surface(
         .on_key_down(on_key)
         .on_context_menu(move |_: &ContextMenuEvent| cancel())
         .child(image(picture).size_full().object_fit(ResizeMode::Stretch))
+        .child(each(
+            mosaics,
+            |m| m.id,
+            |m, _| mosaic_view(&m.get_untracked()),
+        ))
+        .child(when(
+            move || overlay.with(OverlayState::is_drawing_mosaic),
+            move || mosaic_draft(overlay),
+        ))
         .children(dims(active, bounds))
         .child(when(
             move || active.with(Option::is_some),
@@ -347,6 +390,24 @@ fn copy_color(
             }
         });
     }
+}
+
+/// A covered area, as it will be copied.
+fn mosaic_view(m: &Mosaic) -> impl IntoElement + use<> {
+    let rect = m.rect;
+    let patch = ImageSrc::rgba(m.patch.width(), m.patch.height(), m.patch.shared_pixels())
+        .size(size(px(rect.width as f32), px(rect.height as f32)));
+    placed(move || rect)
+        .label("打码区域")
+        .child(image(patch).size_full().object_fit(ResizeMode::Stretch))
+}
+
+/// The outline of the area being dragged out to cover.
+fn mosaic_draft(overlay: Signal<OverlayState>) -> impl IntoElement {
+    let rect = move || overlay.with(|o| o.mosaic_draft().unwrap_or_default());
+    placed(rect)
+        .border(px(1.0))
+        .border_color(move || ui_tokens().capture_accent)
 }
 
 /// The four dimmed areas around `active`, or the whole display dimmed without one.
@@ -584,6 +645,7 @@ fn draw_grid(grid: &MagnifierGrid) -> Painter {
 /// The toolbar beside the settled selection, never over its edge.
 fn toolbar(
     store: AppStore,
+    overlay: Signal<OverlayState>,
     active: Memo<Option<Rect2f>>,
     bounds: Rect2f,
     run: impl Fn(CaptureAction) + Clone + 'static,
@@ -603,6 +665,13 @@ fn toolbar(
         .top(move || px(corner.get().y as f32))
         .on_layout(move |b: &Bounds<Points>| toolbar_size.set(laid_out(b)))
         .bind_motion(&rise)
+        .child(toolbar_toggle(
+            IconName::Mosaic,
+            "打码",
+            "M",
+            move || overlay.with(OverlayState::mosaic_tool),
+            move |_| overlay.update(OverlayState::toggle_mosaic_tool),
+        ))
         .child(toolbar_button(
             IconName::Pin,
             "贴图",

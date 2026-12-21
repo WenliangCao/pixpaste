@@ -24,7 +24,7 @@ use pixpaste_core::platform::PermissionStatus;
 
 use crate::platform;
 use crate::screens;
-use crate::session::{CaptureSession, CapturedDisplay, PinImageData, default_save_dir};
+use crate::session::{CaptureSession, CapturedDisplay, Mosaic, PinImageData, default_save_dir};
 
 const CONFIG_STORAGE_KEY: &str = "pixpaste.config.v1";
 
@@ -330,23 +330,24 @@ impl AppStore {
     }
 
     /// Copy, pin or save `rect` of `display` and end the capture. `window` is the window
-    /// whose whole frame `rect` is, to cut it out.
+    /// whose whole frame `rect` is, to cut it out; `mosaics` cover parts of it.
     pub fn finish_capture(
         self,
         display: &CapturedDisplay,
         rect: Rect2f,
         window: Option<u32>,
+        mosaics: &[Mosaic],
         action: CaptureAction,
     ) {
         let done = match action {
             CaptureAction::Copy => display
-                .crop(rect, window)
+                .crop(rect, window, mosaics)
                 .and_then(|image| copy_image(&image, display.info.scale_factor)),
             CaptureAction::Pin => display
-                .pin(rect, window)
+                .pin(rect, window, mosaics)
                 .map(|pin| self.open_pin_window(pin)),
             CaptureAction::Save => display
-                .crop(rect, window)
+                .crop(rect, window, mosaics)
                 .map(|image| self.save_cropped_image(image, display.info.scale_factor)),
         };
         self.cancel_capture();

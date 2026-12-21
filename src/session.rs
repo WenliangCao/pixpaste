@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use pixpaste_core::mosaic::{BLOCK_POINTS, mosaic, random_seed};
 use pixpaste_core::platform::CaptureMetrics;
-use pixpaste_core::{DisplayInfo, Rect2f, RgbaImage, VisualEdgeIndex, WindowCandidate};
+use pixpaste_core::{DisplayInfo, PixelRect, Rect2f, RgbaImage, VisualEdgeIndex, WindowCandidate};
 
 use crate::platform;
 
@@ -52,11 +53,39 @@ impl CapturedDisplay {
         self.visual_index.get()
     }
 
-    /// The pixels of `rect`, in points of this display. When `rect` is the frame of
-    /// `window`, the window is cut out, clear outside its rounded corners; if that fails,
-    /// the frozen pixels are taken as they are.
-    pub fn crop(&self, rect: Rect2f, window: Option<u32>) -> Result<RgbaImage, String> {
-        let frozen = self.image.crop(self.info.local_rect_to_pixels(rect))?;
+    /// A mosaic over `rect`, in points of this display.
+    pub fn mosaic(&self, rect: Rect2f) -> Result<Mosaic, String> {
+        let pixels = self.info.local_rect_to_pixels(rect);
+        let block = (BLOCK_POINTS * self.info.scale_factor).round() as u32;
+        Ok(Mosaic {
+            id: next_id(),
+            rect,
+            patch: mosaic(&self.image, pixels, block, random_seed())?,
+            pixels,
+        })
+    }
+
+    /// The pixels of `rect`, in points of this display, with `mosaics` over them. When
+    /// `rect` is the frame of `window`, the window is cut out, clear outside its rounded
+    /// corners; if that fails, the frozen pixels are taken as they are.
+    pub fn crop(
+        &self,
+        rect: Rect2f,
+        window: Option<u32>,
+        mosaics: &[Mosaic],
+    ) -> Result<RgbaImage, String> {
+        let area = self.info.local_rect_to_pixels(rect);
+        let mut image = self.cut(area, window)?;
+        // Over the cut-out, which takes the window's edge from a second capture.
+        for m in mosaics {
+            let at = |m: u32, a: u32| i64::from(m) - i64::from(a);
+            image = image.overlaid(&m.patch, at(m.pixels.x, area.x), at(m.pixels.y, area.y));
+        }
+        Ok(image)
+    }
+
+    fn cut(&self, area: PixelRect, window: Option<u32>) -> Result<RgbaImage, String> {
+        let frozen = self.image.crop(area)?;
         let Some(window) = window else {
             return Ok(frozen);
         };
@@ -70,15 +99,36 @@ impl CapturedDisplay {
             })
     }
 
-    /// The pixels of `rect` as a new pin over the place they came from, cut out as
-    /// [`Self::crop`] does.
-    pub fn pin(&self, rect: Rect2f, window: Option<u32>) -> Result<PinImageData, String> {
+    /// The pixels of `rect` as a new pin over the place they came from, made as
+    /// [`Self::crop`] makes them.
+    pub fn pin(
+        &self,
+        rect: Rect2f,
+        window: Option<u32>,
+        mosaics: &[Mosaic],
+    ) -> Result<PinImageData, String> {
         Ok(PinImageData {
             id: next_id(),
-            image: self.crop(rect, window)?,
+            image: self.crop(rect, window, mosaics)?,
             scale_factor: self.info.scale_factor,
             initial_bounds: self.info.local_to_global_rect(rect),
         })
+    }
+}
+
+/// An area of a frozen display covered with a mosaic, as it shows and as it is copied.
+#[derive(Clone)]
+pub struct Mosaic {
+    pub id: u64,
+    /// In points of the display.
+    pub rect: Rect2f,
+    pub pixels: PixelRect,
+    pub patch: RgbaImage,
+}
+
+impl PartialEq for Mosaic {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
     }
 }
 

@@ -155,7 +155,7 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
             400.0_f64.min(disp.info.bounds.height),
         );
         let t_png = Instant::now();
-        let cropped = disp.crop(crop_rect, None).unwrap();
+        let cropped = disp.crop(crop_rect, None, &[]).unwrap();
         let png_bytes = cropped
             .encode(ImageFormat::Png, disp.info.scale_factor, 100)
             .unwrap();

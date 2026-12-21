@@ -62,7 +62,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 
 - `tokens`: Semantic theme roles, motion durations, macOS Liquid Glass / pre-26 backdrop helper.
 - `icon`: Unified SVG icon renderer (`IconName`, `IconSize`).
-- `button`: `Button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Sm`, `Md`) and `IconButton` wrapping `nsh_base::button()`.
+- `button`: `Button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Sm`, `Md`) and `IconButton` wrapping `nsh_base::button()`; the toolbar's `toolbar_button`, and `toolbar_toggle` for a tool that is on or off, wrapping `nsh_base::toggle()`.
 - `switch`: Styled `Switch` wrapping `nsh_base::switch()` with fully styled track & thumb parts.
 - `select`: Styled `Select` wrapping `nsh_base::select()` with styled trigger, glass/popover popup, and focus/selected item states.
 - `shortcut`: `shortcut_field` records a global shortcut from the keys pressed; `shortcut_label` writes one as the system does.
@@ -90,6 +90,9 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 | Floating Action Toolbar appears when selection settles | `Motion::rise()`: opacity + 4pt rise (`BASE` 220ms). It leaves at once, and follows a moved selection without lag | Instant show/hide |
 | Selection rect & magnifier tracking cursor | **No animation (deliberate)** — 1:1 raw 120Hz cursor lock; smoothing would add unacceptable latency to pixel-exact selection | N/A |
 | Smart-detected candidate highlight changes | **No animation (deliberate)** — the outline jumps to the target for instant feedback | N/A |
+| Mosaic tool turns on / off | Toggle background to the accent and icon / label tint swap, transition `INSTANT` (120ms) | Instant color change |
+| Dragging out a mosaic area | **No animation (deliberate)** — its outline follows the pointer 1:1, as the selection does | N/A |
+| Mosaic appears on release, goes on `⌘Z` | **No animation (deliberate)** — a fade would show what it covers | N/A |
 
 ### B. Settings / Preferences Window (`src/screens/settings.rs`)
 
@@ -122,6 +125,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
   - `Enter` / `⌘C`: Copy selection to clipboard
   - `T` / `⌘T` / `F3`: Pin selection on screen
   - `⌘S`: Save selection to disk
+  - `M`: Mosaic tool on / off; a drag in the selection then covers an area. `⌘Z` takes the last one away
   - `Esc`: Clear selection, or exit capture if no selection
 - Pinned window keyboard shortcuts:
   - `Esc` / `⌘W`: Close focused pin
