@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::detect::{PixelBufferRef, PixelFormat};
 
-/// 8-bit sRGB / Display-P3 pixel sample.
+/// 8-bit sRGB pixel sample.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct RgbColor {
     pub r: u8,

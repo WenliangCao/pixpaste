@@ -385,7 +385,7 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
             card()
                 .child(setting_row(
                     "图片格式",
-                    "保留原生 Display P3 / sRGB ICC 色彩配置文件与 Retina DPI 元数据",
+                    "使用 sRGB 色彩空间，并写入 Retina DPI 信息",
                     select_field(
                         "图片格式",
                         format_items,
@@ -508,7 +508,7 @@ fn permissions_tab(store: AppStore) -> impl IntoElement {
             card()
                 .child(setting_row(
                     "屏幕录制（必需）",
-                    "用于 ScreenCaptureKit 高速零拷贝截屏与视觉边界检测",
+                    "用于截取屏幕画面与识别视觉边界",
                     view()
                         .flex_row()
                         .items_center()
@@ -595,7 +595,7 @@ fn permissions_tab(store: AppStore) -> impl IntoElement {
                         .child(status_badge("Rust + NSH Native", || BadgeTone::Accent)),
                 )
                 .child(
-                    text("采用 Rust + Native Shell (NSH) + macOS ScreenCaptureKit / CoreAnimation 构建，无 JS 虚拟机、无 WebView、零后台轮询，所有截屏缓存在退出截图后立即释放。")
+                    text("采用 Rust + Native Shell (NSH) + macOS ScreenCaptureKit 构建，无 JS 虚拟机、无 WebView、零后台轮询，截图结束后不保留画面。")
                         .text_size(px(12.0))
                         .text_color(move || ui_tokens().muted_foreground),
                 ),

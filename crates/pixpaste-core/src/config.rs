@@ -8,7 +8,7 @@ use crate::detect::DetectionConfig;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ImageFormat {
-    /// Lossless PNG with ICC color profile & Retina DPI metadata (default).
+    /// Lossless PNG tagged as sRGB, with Retina DPI metadata (default).
     #[default]
     Png,
     /// High-quality JPEG.
