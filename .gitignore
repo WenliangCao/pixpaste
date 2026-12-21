@@ -1,0 +1,6 @@
+.nsh/
+target/
+.DS_Store
+*.dmg
+*.pkg
+dist/
