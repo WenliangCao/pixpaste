@@ -83,7 +83,6 @@ pub fn App() -> impl IntoElement {
     on_app_quit(move || async move {
         unregister_all_global_shortcuts();
         platform::clear_capture_session();
-        platform::clear_all_pin_images();
     });
 
     let mut settings_attrs = WindowAttributes::default();

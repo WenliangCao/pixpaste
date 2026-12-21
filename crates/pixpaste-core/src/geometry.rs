@@ -61,6 +61,11 @@ impl Rect2f {
         }
     }
 
+    #[inline]
+    pub const fn size(self) -> Size2f {
+        Size2f::new(self.width, self.height)
+    }
+
     /// Construct a normalized rectangle from two arbitrary corner points.
     #[inline]
     pub fn from_points(a: Point2f, b: Point2f) -> Self {

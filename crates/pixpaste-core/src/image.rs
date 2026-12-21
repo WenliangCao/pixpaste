@@ -1,7 +1,10 @@
 //! Owned sRGB pixels of a capture: cropping and PNG / JPEG / TIFF encoding.
 
 use std::fmt;
+use std::path::Path;
 use std::sync::Arc;
+
+use base64::prelude::*;
 
 use crate::config::ImageFormat;
 use crate::detect::{PixelBufferRef, PixelFormat};
@@ -110,6 +113,30 @@ impl RgbaImage {
             ImageFormat::Jpeg => self.encode_jpeg(dpi, jpeg_quality.clamp(60, 100)),
             ImageFormat::Tiff => self.encode_tiff(dpi).map_err(|e| e.to_string()),
         }
+    }
+
+    /// Encodes as [`Self::encode`] does and writes the file, making its directory if needed.
+    pub fn save(
+        &self,
+        path: &Path,
+        format: ImageFormat,
+        scale_factor: f64,
+        jpeg_quality: u8,
+    ) -> Result<(), String> {
+        let bytes = self.encode(format, scale_factor, jpeg_quality)?;
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("failed to create directory {}: {e}", dir.display()))?;
+        }
+        std::fs::write(path, bytes).map_err(|e| format!("failed to write {}: {e}", path.display()))
+    }
+
+    /// Encodes as a lossless PNG `data:` URI, for a clipboard.
+    pub fn png_data_uri(&self, scale_factor: f64) -> Result<String, String> {
+        let png = self.encode(ImageFormat::Png, scale_factor, 100)?;
+        let mut uri = String::from("data:image/png;base64,");
+        BASE64_STANDARD.encode_string(png, &mut uri);
+        Ok(uri)
     }
 
     /// The color channels alone: captures are opaque, so alpha carries nothing.

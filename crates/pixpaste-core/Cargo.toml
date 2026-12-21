@@ -6,6 +6,7 @@ license = "MIT"
 description = "Platform-independent geometry, selection state machine, color sampling, and smart visual region detection for Pixpaste."
 
 [dependencies]
+base64 = "0.22"
 jpeg-encoder = "0.7"
 png = "0.18"
 serde = { version = "1", features = ["derive"] }

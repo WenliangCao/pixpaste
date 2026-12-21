@@ -28,6 +28,8 @@ use objc2_screen_capture_kit::{
     SCScreenshotDynamicRange, SCScreenshotManager, SCScreenshotOutput, SCShareableContent,
     SCStreamConfiguration,
 };
+use pixpaste_core::RgbaImage;
+use pixpaste_core::color::sample_pixel;
 use pixpaste_core::detect::{PixelBufferRef, PixelFormat, VisualEdgeIndex};
 use pixpaste_core::geometry::{DisplayInfo, Rect2f};
 
@@ -76,6 +78,7 @@ pub struct CapturedDisplay {
     bytes_per_row: usize,
     pixel_format: PixelFormat,
     raw_pixels: OnceLock<Option<SafeCFData>>,
+    pixels: OnceLock<Result<RgbaImage, String>>,
     visual_index: OnceLock<VisualEdgeIndex>,
 }
 
@@ -102,6 +105,7 @@ impl CapturedDisplay {
             bytes_per_row,
             pixel_format,
             raw_pixels: OnceLock::new(),
+            pixels: OnceLock::new(),
             visual_index: OnceLock::new(),
         }
     }
@@ -130,6 +134,26 @@ impl CapturedDisplay {
             bytes_per_row: self.bytes_per_row,
             format: self.pixel_format,
         })
+    }
+
+    /// The frame as owned RGBA pixels.
+    pub fn pixels(&self) -> Result<&RgbaImage, String> {
+        self.pixels
+            .get_or_init(|| {
+                let buf = self
+                    .pixel_buffer()
+                    .ok_or_else(|| "the frame has no pixels".to_owned())?;
+                let mut out = Vec::with_capacity(buf.width as usize * buf.height as usize * 4);
+                for y in 0..buf.height {
+                    for x in 0..buf.width {
+                        let c = sample_pixel(&buf, x, y).unwrap_or_default();
+                        out.extend_from_slice(&[c.r, c.g, c.b, 255]);
+                    }
+                }
+                RgbaImage::new(buf.width, buf.height, out)
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     /// Build or return the cached integral-image `VisualEdgeIndex`.

@@ -34,7 +34,7 @@ use pixpaste_core::selection::{CursorHint, SelectionAction, SelectionMode, Selec
 use serde_json::json;
 
 use super::accessibility::AxProbeWorker;
-use super::{CapturedDisplay, clipboard, get_capture_session};
+use super::{CapturedDisplay, get_capture_session};
 
 struct CaptureViewState {
     context: ComponentContext,
@@ -466,8 +466,7 @@ define_class!(
                                 let (px, py) = disp.info.local_point_to_pixel(st.selection.cursor);
                                 if let Some(c) = pixpaste_core::color::sample_pixel(&buf, px, py) {
                                     let formatted = c.format(st.color_format);
-                                    let _ = clipboard::copy_text_to_clipboard(&formatted);
-                                    st.context.emit(
+                                                                        st.context.emit(
                                         "colorCopied",
                                         json!({ "color": formatted }),
                                     );

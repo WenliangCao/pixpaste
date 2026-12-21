@@ -6,6 +6,7 @@
 pub mod badge;
 pub mod button;
 pub mod icon;
+pub mod keys;
 pub mod select;
 pub mod surface;
 pub mod switch;
@@ -14,6 +15,7 @@ pub mod tokens;
 pub use badge::{BadgeTone, kbd, status_badge};
 pub use button::{ButtonSize, ButtonVariant, action_button, icon_button, toolbar_button};
 pub use icon::{IconName, IconSize, icon};
+pub use keys::key_code;
 pub use select::select_field;
 pub use surface::{card, floating_toolbar, section_header, separator, setting_row};
 pub use switch::switch_control;

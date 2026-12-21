@@ -15,6 +15,7 @@ use nsh_core::element::desktop::{
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
+use pixpaste_core::RgbaImage;
 use pixpaste_core::config::{AppConfig, SaveBehavior};
 use pixpaste_core::geometry::{DisplayInfo, Rect2f};
 use pixpaste_core::platform::PermissionStatus;
@@ -292,7 +293,13 @@ impl AppStore {
     ) {
         match action {
             "copy" => {
-                match platform::copy_selection(session_id, display_index, rect) {
+                let copied = platform::crop_from_session(session_id, display_index, rect).and_then(
+                    |(image, info, _)| {
+                        copy_image(&image, info.scale_factor)?;
+                        Ok((image.width(), image.height()))
+                    },
+                );
+                match copied {
                     Ok((w, h)) => {
                         self.set_status(format!("已复制 {w} × {h} 到剪贴板"));
                     }
@@ -335,7 +342,7 @@ impl AppStore {
     }
 
     /// Save a cropped image via Quick Save or native macOS Save dialog.
-    pub fn save_cropped_image(self, image: platform::SafeCGImage, scale_factor: f64) {
+    pub fn save_cropped_image(self, image: RgbaImage, scale_factor: f64) {
         let cfg = self.config.get_untracked();
         let ts = Local::now().format("%Y%m%d_%H%M%S").to_string();
         let file_name = cfg.default_filename(&ts);
@@ -348,13 +355,7 @@ impl AppStore {
 
         if cfg.save_behavior == SaveBehavior::QuickSave {
             let target = dir.join(&file_name);
-            match platform::save_image(
-                &image,
-                &target,
-                cfg.image_format,
-                scale_factor,
-                cfg.jpeg_quality,
-            ) {
+            match image.save(&target, cfg.image_format, scale_factor, cfg.jpeg_quality) {
                 Ok(_) => self.set_status(format!("已保存 {}", target.display())),
                 Err(e) => self.set_status(format!("保存失败: {e}")),
             }
@@ -372,13 +373,7 @@ impl AppStore {
                 .filter(FileFilter::new(filter_name, [ext]));
             match pick_save_path(dialog).await {
                 Ok(Some(path)) => {
-                    match platform::save_image(
-                        &image,
-                        &path,
-                        cfg.image_format,
-                        scale_factor,
-                        cfg.jpeg_quality,
-                    ) {
+                    match image.save(&path, cfg.image_format, scale_factor, cfg.jpeg_quality) {
                         Ok(_) => self.set_status(format!("已保存 {}", path.display())),
                         Err(e) => self.set_status(format!("保存失败: {e}")),
                     }
@@ -403,7 +398,7 @@ impl AppStore {
         attrs.level = Some(WindowLevel::Floating);
         attrs.workspaces = Some(Workspaces::All);
         attrs.shadow = Some(pin_shadow);
-        attrs.transparent = Some(false);
+        attrs.transparent = Some(true); // The view fades, so the window itself must be clear.
         attrs.resizable = Some(true);
         attrs.movable = Some(true);
         attrs.minimizable = Some(false);
@@ -429,7 +424,7 @@ impl AppStore {
                         self.cleanup_closed_pin(pin_id);
                     }
                 })
-                .content(move || screens::pin_window::pin_window_view(self, pin_id)),
+                .content(move || screens::pin_window::pin_window_view(self, &pin)),
         );
 
         if let Some(w) = win {
@@ -438,12 +433,10 @@ impl AppStore {
             });
             self.pin_count
                 .set(self.active_pins.with_untracked(Vec::len));
-        } else {
-            platform::remove_pin_image(pin_id);
         }
     }
 
-    /// Close a specific floating pin window and immediately reclaim its image memory.
+    /// Close a specific floating pin window, which frees its image.
     pub fn close_pin(self, pin_id: u64) {
         let target = self
             .active_pins
@@ -462,7 +455,6 @@ impl AppStore {
         for p in pins {
             p.window.close();
         }
-        platform::clear_all_pin_images();
     }
 
     fn cleanup_closed_pin(self, pin_id: u64) {
@@ -470,30 +462,19 @@ impl AppStore {
             .update(|list| list.retain(|p| p.pin_id != pin_id));
         self.pin_count
             .set(self.active_pins.with_untracked(Vec::len));
-        platform::remove_pin_image(pin_id);
     }
 
-    /// Copy an active pin's lossless `CGImage` back to the clipboard.
-    pub fn copy_pin(self, pin_id: u64) {
-        #[cfg(target_os = "macos")]
-        if let Some(pin) = platform::get_pin_image(pin_id) {
-            if let Err(e) =
-                platform::copy_cg_image_to_clipboard(pin.image.as_cg_image(), pin.scale_factor)
-            {
-                self.set_status(format!("复制贴图失败: {e}"));
-            } else {
-                self.set_status("已复制贴图到剪贴板");
-            }
+    /// Copy an active pin's image back to the clipboard.
+    pub fn copy_pin(self, pin: &platform::PinImageData) {
+        match copy_image(&pin.image, pin.scale_factor) {
+            Ok(()) => self.set_status("已复制贴图到剪贴板"),
+            Err(e) => self.set_status(format!("复制贴图失败: {e}")),
         }
-        #[cfg(not(target_os = "macos"))]
-        let _ = pin_id;
     }
 
-    /// Save an active pin's lossless `CGImage` to disk.
-    pub fn save_pin(self, pin_id: u64) {
-        if let Some(pin) = platform::get_pin_image(pin_id) {
-            self.save_cropped_image(pin.image, pin.scale_factor);
-        }
+    /// Save an active pin's image to disk.
+    pub fn save_pin(self, pin: &platform::PinImageData) {
+        self.save_cropped_image(pin.image.clone(), pin.scale_factor);
     }
 
     pub fn set_status(self, msg: impl Into<SharedString>) {
@@ -505,6 +486,12 @@ impl Default for AppStore {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Put `image` on the system clipboard, losslessly.
+fn copy_image(image: &RgbaImage, scale_factor: f64) -> Result<(), String> {
+    set_clipboard_image(image.png_data_uri(scale_factor)?);
+    Ok(())
 }
 
 fn load_saved_config() -> AppConfig {

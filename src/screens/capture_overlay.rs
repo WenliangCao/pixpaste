@@ -101,6 +101,7 @@ pub fn capture_overlay_view(
                     }
                     "colorCopied" => {
                         if let Some(hex) = e.data["color"].as_str() {
+                            drop(set_clipboard_text(hex));
                             store.set_status(format!("已复制色值 {hex}"));
                         }
                     }

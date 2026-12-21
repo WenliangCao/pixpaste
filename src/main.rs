@@ -156,13 +156,9 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
         );
         let t_png = Instant::now();
         let (cropped, info, _) = platform::crop_from_session(session.id, 0, crop_rect).unwrap();
-        let png_bytes = platform::image_io::encode_cg_image(
-            cropped.as_cg_image(),
-            ImageFormat::Png,
-            info.scale_factor,
-            92,
-        )
-        .unwrap();
+        let png_bytes = cropped
+            .encode(ImageFormat::Png, info.scale_factor, 100)
+            .unwrap();
         let png_ms = t_png.elapsed().as_secs_f64() * 1000.0;
         last_png_kb = png_bytes.len() as f64 / 1024.0;
 

@@ -45,6 +45,9 @@ pub struct UiTokens {
     pub accent_tint: AdaptiveColor,
     pub switch_track_off: AdaptiveColor,
     pub switch_thumb: AdaptiveColor,
+    /// Outline of a pinned image, over any picture.
+    pub pin_border: AdaptiveColor,
+    pub pin_border_hover: AdaptiveColor,
     pub radius_control: Points,
     pub radius_card: Points,
     pub radius_toolbar: Points,
@@ -79,6 +82,11 @@ pub fn ui_tokens() -> UiTokens {
         accent_tint: AdaptiveColor::new(rgb(0x007aff).opacity(0.12), rgb(0x0a84ff).opacity(0.18)),
         switch_track_off: AdaptiveColor::new(rgb(0xcfcfd6), rgb(0x48484f)),
         switch_thumb: AdaptiveColor::new(rgb(0xffffff), rgb(0xffffff)),
+        pin_border: AdaptiveColor::new(rgb(0x80808c).opacity(0.25), rgb(0x80808c).opacity(0.25)),
+        pin_border_hover: AdaptiveColor::new(
+            rgb(0x0a84ff).opacity(0.85),
+            rgb(0x0a84ff).opacity(0.85),
+        ),
         radius_control: px(7.0),
         radius_card: px(10.0),
         radius_toolbar: px(11.0),

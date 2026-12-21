@@ -1,7 +1,14 @@
-//! NSH Headless UI integration tests + macOS native ImageIO verification tests.
+//! NSH Headless UI integration tests + macOS window list test.
 
+use std::time::Duration;
+
+use nsh_app_pixpaste::platform::PinImageData;
+use nsh_app_pixpaste::state::AppStore;
+use nsh_core::platform::Os;
+use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
+use pixpaste_core::{Rect2f, RgbaImage};
 
 #[test]
 fn settings_tabs_selects_switches_and_reset_work_end_to_end() {
@@ -55,65 +62,65 @@ fn settings_tabs_selects_switches_and_reset_work_end_to_end() {
     app.wait_for("F1 (Snipaste 默认)").unwrap();
 }
 
-#[cfg(target_os = "macos")]
-#[test]
-fn macos_imageio_lossless_crop_and_encode_png_jpeg_tiff() {
-    use nsh_app_pixpaste::platform::macos::image_io::{crop_cg_image, encode_cg_image};
-    use objc2_core_foundation::CFData;
-    use objc2_core_graphics::{
-        CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage,
-        CGImageAlphaInfo, CGImageByteOrderInfo,
-    };
-    use pixpaste_core::config::ImageFormat;
-    use pixpaste_core::geometry::PixelRect;
+/// Starts `C` in a desktop window, where the app can open more windows. As Linux: the
+/// only system whose key presses the headless driver gives to a focused view.
+fn start_desktop<C: Component>() -> Headless
+where
+    C::Props: Default,
+{
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
+    config.environment.os = Os::Linux;
+    Headless::start(config).unwrap()
+}
 
-    // Create a synthetic 64x64 BGRA CGImage with an exact known color block.
-    let (w, h) = (64usize, 64usize);
-    let mut pixels = vec![0u8; w * h * 4];
-    for y in 0..h {
-        for x in 0..w {
-            let off = (y * w + x) * 4;
-            pixels[off] = 255; // B
-            pixels[off + 1] = 132; // G
-            pixels[off + 2] = 10; // R
-            pixels[off + 3] = 255; // A
-        }
-    }
-    let cf_data = CFData::from_bytes(&pixels);
-    let provider = CGDataProvider::with_cf_data(Some(&cf_data)).unwrap();
-    let cs = CGColorSpace::new_device_rgb().unwrap();
-    let bitmap_info = CGBitmapInfo(
-        CGImageByteOrderInfo::Order32Little.0 | CGImageAlphaInfo::PremultipliedFirst.0,
-    );
-    let img = unsafe {
-        CGImage::new(
-            w,
-            h,
-            8,
-            32,
-            w * 4,
-            Some(&cs),
-            bitmap_info,
-            Some(&provider),
-            std::ptr::null(),
-            false,
-            CGColorRenderingIntent::RenderingIntentDefault,
+const PIN_WINDOW: &str = "pixpaste-pin-1";
+
+/// One 300 x 200 pt pin at (500, 300), and what the store last reported.
+#[component]
+fn PinPreview() -> impl IntoElement {
+    let store = AppStore::new();
+    store.open_pin_window(PinImageData {
+        id: 1,
+        image: RgbaImage::new(600, 400, vec![200; 600 * 400 * 4]).unwrap(),
+        scale_factor: 2.0,
+        initial_bounds: Rect2f::new(500.0, 300.0, 300.0, 200.0),
+    });
+    view().child(text(move || {
+        format!(
+            "{} pins, {}",
+            store.pin_count.get(),
+            store.last_status.get().unwrap_or_default()
         )
-    }
-    .expect("synthetic CGImage creation");
+    }))
+}
 
-    let cropped = crop_cg_image(&img, PixelRect::new(10, 12, 30, 20)).unwrap();
-    assert_eq!(CGImage::width(Some(&cropped)), 30);
-    assert_eq!(CGImage::height(Some(&cropped)), 20);
+fn pin_frame(app: &mut Headless) -> (f32, f32, f32, f32) {
+    let b = app.window_state(PIN_WINDOW).unwrap().unwrap().bounds;
+    (b.origin.x.0, b.origin.y.0, b.size.width.0, b.size.height.0)
+}
 
-    let png = encode_cg_image(&cropped, ImageFormat::Png, 2.0, 92).unwrap();
-    assert!(png.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
+#[test]
+fn a_pin_zooms_around_its_center_copies_and_closes() {
+    let mut app = start_desktop::<PinPreview>();
+    app.wait_for("label:贴图").unwrap();
+    app.wait_for("1 pins, ").unwrap();
+    assert_eq!(pin_frame(&mut app), (500.0, 300.0, 300.0, 200.0));
 
-    let jpg = encode_cg_image(&cropped, ImageFormat::Jpeg, 2.0, 92).unwrap();
-    assert!(jpg.starts_with(&[0xFF, 0xD8, 0xFF]));
+    // A wheel turned up (negative, as in the DOM) zooms in, 0 goes back.
+    app.wheel("label:贴图", point(px(0.0), px(-20.0))).unwrap();
+    assert_eq!(pin_frame(&mut app), (485.0, 290.0, 330.0, 220.0));
+    app.press("label:贴图").unwrap();
+    app.press_key("0").unwrap();
+    assert_eq!(pin_frame(&mut app), (500.0, 300.0, 300.0, 200.0));
 
-    let tiff = encode_cg_image(&cropped, ImageFormat::Tiff, 2.0, 92).unwrap();
-    assert!(tiff.starts_with(b"II*\0") || tiff.starts_with(b"MM\0*"));
+    app.press_key("meta+c").unwrap();
+    app.wait_for("1 pins, 已复制贴图到剪贴板").unwrap();
+
+    app.right_click("label:贴图").unwrap();
+    app.choose_menu_item("关闭贴图").unwrap();
+    app.wait_for_gone("label:贴图", Duration::from_secs(2))
+        .unwrap();
+    app.wait_for("0 pins, 已复制贴图到剪贴板").unwrap();
 }
 
 #[cfg(target_os = "macos")]
