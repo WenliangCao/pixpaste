@@ -10,6 +10,7 @@ pub mod config;
 pub mod detect;
 pub mod geometry;
 pub mod image;
+pub mod mosaic;
 pub mod overlay;
 pub mod pin;
 pub mod platform;

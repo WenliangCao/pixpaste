@@ -98,6 +98,25 @@ impl RgbaImage {
         Self::new(width, height, pixels)
     }
 
+    /// `self` with the colors of `patch` laid over it, its top left corner at (`x`, `y`),
+    /// which may lie outside. The alpha stays `self`'s, so clear corners stay clear.
+    pub fn overlaid(&self, patch: &Self, x: i64, y: i64) -> Self {
+        let mut pixels = self.pixels.as_ref().clone();
+        let columns = x.max(0)..(x + i64::from(patch.width)).min(i64::from(self.width));
+        for row in y.max(0)..(y + i64::from(patch.height)).min(i64::from(self.height)) {
+            for column in columns.clone() {
+                let to = (row as usize * self.width as usize + column as usize) * 4;
+                let from = ((row - y) as usize * patch.width as usize + (column - x) as usize) * 4;
+                pixels[to..to + 3].copy_from_slice(&patch.pixels[from..from + 3]);
+            }
+        }
+        Self {
+            width: self.width,
+            height: self.height,
+            pixels: Arc::new(pixels),
+        }
+    }
+
     /// Whether any pixel is not fully opaque.
     pub fn has_alpha(&self) -> bool {
         self.pixels.as_chunks::<4>().0.iter().any(|p| p[3] < 255)
@@ -354,6 +373,18 @@ mod tests {
 
         assert_eq!(cut.rgb()[..6], [255, 255, 255, 127, 127, 227]);
         assert!(cut.encode(ImageFormat::Jpeg, 2.0, 92).is_ok());
+    }
+
+    #[test]
+    fn a_patch_laid_over_is_clipped_and_keeps_the_clear_corners() {
+        let (frozen, window) = frozen_and_window();
+        let cut = frozen.cut_out(&window, 1).unwrap();
+        let patch = RgbaImage::new(3, 3, [7, 8, 9, 255].repeat(9)).unwrap();
+        let out = cut.overlaid(&patch, -1, -1);
+        assert_eq!(pixel(&out, 0, 0), [7, 8, 9, 0]);
+        assert_eq!(pixel(&out, 1, 1), [7, 8, 9, 255]);
+        assert_eq!(pixel(&out, 2, 2), pixel(&cut, 2, 2));
+        assert_eq!(cut.overlaid(&patch, 10, 0), cut);
     }
 
     #[test]
