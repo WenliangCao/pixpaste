@@ -83,5 +83,6 @@ pub fn icon(
     tint: impl Fn() -> AdaptiveColor + 'static,
 ) -> impl IntoElement {
     let dim = px(size.points());
-    svg(svg_data_uri(raw_svg(name))).size(dim).tint_color(tint)
+    // `currentColor` in the markup is the text color.
+    svg(svg_data_uri(raw_svg(name))).size(dim).text_color(tint)
 }
