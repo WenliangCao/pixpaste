@@ -1,5 +1,7 @@
 # Pixpaste Benchmarks & Snipaste Comparison (`BENCHMARKS.md`)
 
+> **Superseded in part** by the [outside comparison of 2026-12-21](docs/benchmarks/2026-12-21-snipaste/README.md), which drives both released apps with the same input. Section 1 compares a fresh Pixpaste with a Snipaste that had been in use for days; freshly launched they take 14.5 MB and 37.7 MB. Section 4 does not open the capture window and so misses the memory that real captures keep.
+
 All measurements below were collected on the **same machine under identical conditions**, with explicit separation between **measured results** and **unverified targets**.
 
 ## Test Environment
