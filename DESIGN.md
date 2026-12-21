@@ -76,9 +76,9 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 | --- | --- | --- |
 | Hover on toolbar actions (Pin, Save, Copy, Cancel) | Transition `INSTANT` (120ms) translucent hover wash | Instant color change |
 | Press on toolbar actions | Transition `FAST` (160ms), scale `0.96` + deepened wash | Color change only, scale stays `1.0` |
-| Floating Action Toolbar appears when selection settles | Opacity + subtle 4pt rise (`BASE` 220ms ease-out) when selection transitions from dragging/hovering to selected | Instant show/hide |
+| Floating Action Toolbar appears when selection settles | `Motion::rise()`: opacity + 4pt rise (`BASE` 220ms). It leaves at once, and follows a moved selection without lag | Instant show/hide |
 | Selection rect & magnifier tracking cursor | **No animation (deliberate)** — 1:1 raw 120Hz cursor lock; smoothing would add unacceptable latency to pixel-exact selection | N/A |
-| Smart-detected candidate highlight changes | Direct CoreGraphics redraw at display rate for instant target feedback | N/A |
+| Smart-detected candidate highlight changes | **No animation (deliberate)** — the outline jumps to the target for instant feedback | N/A |
 
 ### B. Settings / Preferences Window (`src/screens/settings.rs`)
 
@@ -97,7 +97,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 | --- | --- | --- |
 | Pin window opens at captured selection coordinates | **Zero-jump instant handoff** from frozen overlay to floating panel so the image never flickers or shifts | N/A |
 | Hover border reveal on pinned image | Subtle hairline border alpha change (`INSTANT` 120ms) | Instant border |
-| Drag / Scroll Zoom / Opacity adjust | Direct 1:1 native AppKit frame & alpha tracking (no sluggish lag) | N/A |
+| Drag / Scroll Zoom / Opacity adjust | **No animation (deliberate)** — the window frame and the view's opacity follow the input 1:1 | N/A |
 
 ## 8. Accessibility & Keyboard Contract
 

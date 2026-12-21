@@ -8,6 +8,8 @@
 //!    directly from captured pixels in ~1-2 ms with zero OS permissions required, snapped to exact
 //!    full-resolution 1px edges.
 
+use std::sync::Arc;
+
 use crate::geometry::{DisplayInfo, Point2f, Rect2f};
 
 /// Pixel memory layout of a captured display frame.
@@ -41,10 +43,10 @@ pub enum CandidateSource {
 impl CandidateSource {
     pub const fn label(self) -> &'static str {
         match self {
-            Self::AccessibilityElement => "Element",
-            Self::VisualRegion => "Region",
-            Self::Window => "Window",
-            Self::Display => "Display",
+            Self::AccessibilityElement => "元素",
+            Self::VisualRegion => "区域",
+            Self::Window => "窗口",
+            Self::Display => "屏幕",
         }
     }
 }
@@ -614,7 +616,7 @@ pub struct DisplayDetector {
     /// Visible windows on this display in display-local coordinates, front-to-back.
     pub local_windows: Vec<(Rect2f, String)>,
     /// Optional precomputed visual edge index.
-    pub visual_index: Option<VisualEdgeIndex>,
+    pub visual_index: Option<Arc<VisualEdgeIndex>>,
 }
 
 impl DisplayDetector {
@@ -622,7 +624,7 @@ impl DisplayDetector {
     pub fn new(
         display: DisplayInfo,
         global_windows: &[WindowCandidate],
-        visual_index: Option<VisualEdgeIndex>,
+        visual_index: Option<Arc<VisualEdgeIndex>>,
     ) -> Self {
         let mut local_windows = Vec::new();
         for w in global_windows {

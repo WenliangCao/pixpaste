@@ -13,9 +13,9 @@ use nsh_core::prelude::*;
 use pixpaste_core::geometry::Point2f;
 use pixpaste_core::pin::{PinView, ScrollStep};
 
-use crate::platform::PinImageData;
+use crate::session::PinImageData;
 use crate::state::AppStore;
-use crate::ui::{Motion, key_code, ui_tokens};
+use crate::ui::{Motion, focus_with_window, key_code, ui_tokens};
 
 /// Zoom of one `+` / `-` key press.
 const KEY_ZOOM: f64 = 1.12;
@@ -99,12 +99,7 @@ pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement 
         ]));
     };
 
-    // The keys go to the focused view: take the focus whenever the window gets it.
-    window.on_focus_change(move |focused| {
-        if focused {
-            root.focus();
-        }
-    });
+    focus_with_window(root);
 
     view()
         .element_ref(&root)

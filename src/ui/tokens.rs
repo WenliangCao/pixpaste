@@ -18,6 +18,15 @@ impl Motion {
     pub const BASE: f32 = 220.0;
     /// Modal / permission card entrance.
     pub const SLOW: f32 = 300.0;
+
+    /// A surface that comes in over the content: it fades in and rises a little. With
+    /// reduced motion it is there at once.
+    pub fn rise() -> nsh_core::element::Motion {
+        let motion = MotionSpec::new(KeyframeTiming::new(Self::BASE))
+            .values(MotionChannel::Opacity, [0.0, 1.0])
+            .values(MotionChannel::TranslateY, [4.0, 0.0]);
+        nsh_core::element::motion().entering(motion)
+    }
 }
 
 /// App-level semantic tokens extending `nsh_base::theme()`.
@@ -48,9 +57,25 @@ pub struct UiTokens {
     /// Outline of a pinned image, over any picture.
     pub pin_border: AdaptiveColor,
     pub pin_border_hover: AdaptiveColor,
+    // Over captured pictures, which do not follow the appearance: one color for both.
+    /// Dims the frozen screen around the selection.
+    pub capture_dim: AdaptiveColor,
+    /// Outline and handles of the selection, and the edge that sets them off any picture.
+    pub capture_accent: AdaptiveColor,
+    pub capture_contrast: AdaptiveColor,
+    pub capture_handle: AdaptiveColor,
+    /// Readouts over the frozen screen: dark in both appearances, to read on any picture.
+    pub hud: AdaptiveColor,
+    pub hud_border: AdaptiveColor,
+    pub hud_foreground: AdaptiveColor,
+    pub hud_muted_foreground: AdaptiveColor,
+    /// The magnifier's grid lines, and its cells beyond the edge of the screen.
+    pub magnifier_grid: AdaptiveColor,
+    pub magnifier_void: AdaptiveColor,
     pub radius_control: Points,
     pub radius_card: Points,
     pub radius_toolbar: Points,
+    pub radius_hud: Points,
 }
 
 /// Current semantic UI tokens adapting automatically to system Light / Dark mode.
@@ -82,14 +107,22 @@ pub fn ui_tokens() -> UiTokens {
         accent_tint: AdaptiveColor::new(rgb(0x007aff).opacity(0.12), rgb(0x0a84ff).opacity(0.18)),
         switch_track_off: AdaptiveColor::new(rgb(0xcfcfd6), rgb(0x48484f)),
         switch_thumb: AdaptiveColor::new(rgb(0xffffff), rgb(0xffffff)),
-        pin_border: AdaptiveColor::new(rgb(0x80808c).opacity(0.25), rgb(0x80808c).opacity(0.25)),
-        pin_border_hover: AdaptiveColor::new(
-            rgb(0x0a84ff).opacity(0.85),
-            rgb(0x0a84ff).opacity(0.85),
-        ),
+        pin_border: rgb(0x80808c).opacity(0.25).into(),
+        pin_border_hover: rgb(0x0a84ff).opacity(0.85).into(),
+        capture_dim: rgb(0x000000).opacity(0.4).into(),
+        capture_accent: rgb(0x0a84ff).into(),
+        capture_contrast: rgb(0x000000).opacity(0.35).into(),
+        capture_handle: rgb(0xffffff).into(),
+        hud: rgb(0x17171c).opacity(0.9).into(),
+        hud_border: rgb(0xffffff).opacity(0.18).into(),
+        hud_foreground: rgb(0xf5f5fa).into(),
+        hud_muted_foreground: rgb(0xa6a6b3).into(),
+        magnifier_grid: rgb(0xffffff).opacity(0.12).into(),
+        magnifier_void: rgb(0x1f1f24).into(),
         radius_control: px(7.0),
         radius_card: px(10.0),
         radius_toolbar: px(11.0),
+        radius_hud: px(6.0),
     }
 }
 

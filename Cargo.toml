@@ -16,6 +16,7 @@ env_logger = "0.11"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["sync"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -31,8 +32,6 @@ objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSData", "NSDict
 objc2-app-kit = { version = "0.3.2", features = ["NSApplication", "NSColor", "NSCursor", "NSEvent", "NSGraphicsContext", "NSMenu", "NSMenuItem", "NSPanel", "NSPasteboard", "NSScreen", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace", "NSResponder", "NSBezierPath", "NSFont", "NSAttributedString", "NSStringDrawing"] }
 objc2-core-foundation = { version = "0.3.2", features = ["CFArray", "CFBase", "CFData", "CFDictionary", "CFNumber", "CFString", "CFURL", "CFCGTypes"] }
 objc2-core-graphics = { version = "0.3.2", features = ["CGColor", "CGColorSpace", "CGContext", "CGDataProvider", "CGDirectDisplay", "CGGeometry", "CGImage", "CGWindow", "CGWindowLevel", "CGEvent"] }
-objc2-quartz-core = { version = "0.3.2", features = ["CALayer", "CATransaction"] }
-objc2-image-io = { version = "0.3.2", features = ["CGImageDestination", "CGImageProperties"] }
 objc2-screen-capture-kit = { version = "0.3.2", features = ["SCStream", "SCScreenshotManager", "SCShareableContent", "block2", "objc2-core-foundation", "objc2-core-graphics"] }
 block2 = "0.6.2"
 dispatch2 = "0.3.1"

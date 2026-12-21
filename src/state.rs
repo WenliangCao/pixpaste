@@ -2,6 +2,8 @@
 //! permissions, capture session lifecycle, floating pin windows, and global shortcuts.
 
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
 
 use chrono::Local;
 use nsh_core::desktop::{
@@ -17,11 +19,12 @@ use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
 use pixpaste_core::RgbaImage;
 use pixpaste_core::config::{AppConfig, SaveBehavior};
-use pixpaste_core::geometry::{DisplayInfo, Rect2f};
+use pixpaste_core::geometry::{Point2f, Rect2f};
 use pixpaste_core::platform::PermissionStatus;
 
 use crate::platform;
 use crate::screens;
+use crate::session::{CaptureSession, CapturedDisplay, PinImageData, default_save_dir};
 
 const CONFIG_STORAGE_KEY: &str = "pixpaste.config.v1";
 
@@ -49,6 +52,14 @@ impl PartialEq for ActivePin {
     fn eq(&self, other: &Self) -> bool {
         self.pin_id == other.pin_id
     }
+}
+
+/// What to do with the selected region.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureAction {
+    Copy,
+    Pin,
+    Save,
 }
 
 /// Registration state of the global capture shortcut.
@@ -141,7 +152,7 @@ impl AppStore {
         let current = self
             .config
             .with_untracked(|c| c.save_directory.as_ref().map(PathBuf::from))
-            .unwrap_or_else(platform::default_save_dir);
+            .unwrap_or_else(default_save_dir);
         spawn(async move {
             let dialog = OpenDialog::folders()
                 .title("选择默认截图保存位置")
@@ -197,22 +208,32 @@ impl AppStore {
             return;
         }
 
-        let prewarm_visual = self.config.with_untracked(|c| c.detect_visual_regions);
-        let session = match platform::begin_capture_session(prewarm_visual) {
-            Ok(s) => s,
+        let visual_regions = self.config.with_untracked(|c| c.detect_visual_regions);
+        match CaptureSession::capture(visual_regions) {
+            Ok(session) => self.open_overlay(session, platform::pointer_position()),
             Err(err) => {
                 log::error!("Capture failed: {err}");
                 self.set_status(format!("截图失败: {err}"));
-                return;
             }
-        };
+        }
+    }
 
-        let session_id = session.id;
+    /// Cover every display of `session` with its frozen picture, to select a region.
+    /// The keyboard goes to the display `pointer` (in global points) is on.
+    pub fn open_overlay(self, session: CaptureSession, pointer: Option<Point2f>) {
+        let session = Rc::new(session);
+        let focused = pointer
+            .and_then(|at| {
+                let on_it = |d: &Arc<CapturedDisplay>| d.info.bounds.contains(at);
+                session.displays.iter().position(on_it)
+            })
+            .unwrap_or(0);
         let mut opened_windows = Vec::with_capacity(session.displays.len());
 
-        for (display_index, disp) in session.displays.iter().enumerate() {
-            let info: DisplayInfo = disp.info.clone();
-            let win_id = format!("pixpaste-capture-{session_id}-{display_index}");
+        for (index, display) in session.displays.iter().enumerate() {
+            let info = &display.info;
+            let (session, display) = (Rc::clone(&session), Arc::clone(display));
+            let win_id = format!("pixpaste-capture-{}-{index}", session.id);
             let mut attrs = WindowAttributes::default();
             attrs.frame = Some(WindowFrameStyle::None);
             attrs.level = Some(WindowLevel::ScreenSaver);
@@ -227,7 +248,7 @@ impl AppStore {
             attrs.closable = Some(true);
             attrs.focusable = Some(true);
             attrs.activate = Some(true);
-            attrs.close_on_escape = Some(false); // Capture surface owns two-step Esc!
+            attrs.close_on_escape = Some(false); // The first Esc only clears the selection.
             attrs.close_on_blur = Some(false);
 
             let win = open_window(
@@ -246,98 +267,61 @@ impl AppStore {
                     .content(move || {
                         screens::capture_overlay::capture_overlay_view(
                             self,
-                            session_id,
-                            display_index,
-                            info.clone(),
+                            Arc::clone(&display),
+                            &session.windows,
+                            pointer,
                         )
                     }),
             );
             if let Some(w) = win {
-                if display_index == 0 {
+                if index == focused {
                     w.focus();
                 }
                 opened_windows.push(w);
             }
         }
 
-        if opened_windows.is_empty() {
-            platform::clear_capture_session();
-            return;
+        if !opened_windows.is_empty() {
+            self.active_overlay.set(Some(ActiveOverlay {
+                session_id: session.id,
+                windows: opened_windows,
+            }));
         }
-
-        self.active_overlay.set(Some(ActiveOverlay {
-            session_id,
-            windows: opened_windows,
-        }));
     }
 
-    /// Close all capture overlay windows and immediately release all full-screen image buffers!
+    /// Close every overlay window, which frees the frozen pictures.
     pub fn cancel_capture(self) {
-        let overlay = self.active_overlay.with_untracked(|o| o.clone());
-        self.active_overlay.set(None);
-        if let Some(ov) = overlay {
-            for w in ov.windows {
+        if let Some(overlay) = self.active_overlay.get_untracked() {
+            self.active_overlay.set(None);
+            for w in overlay.windows {
                 w.close();
             }
         }
-        platform::clear_capture_session();
     }
 
-    /// Execute Copy / Pin / Save / Cancel on a selected region.
-    pub fn finish_capture_action(
-        self,
-        session_id: u64,
-        display_index: usize,
-        rect: Rect2f,
-        action: &str,
-    ) {
-        match action {
-            "copy" => {
-                let copied = platform::crop_from_session(session_id, display_index, rect).and_then(
-                    |(image, info, _)| {
-                        copy_image(&image, info.scale_factor)?;
-                        Ok((image.width(), image.height()))
-                    },
-                );
-                match copied {
-                    Ok((w, h)) => {
-                        self.set_status(format!("已复制 {w} × {h} 到剪贴板"));
-                    }
-                    Err(e) => {
-                        log::error!("Copy failed: {e}");
-                        self.set_status(format!("复制失败: {e}"));
-                    }
-                }
-                self.cancel_capture();
-            }
-            "pin" => match platform::create_pin_from_selection(session_id, display_index, rect) {
-                Ok(pin) => {
-                    self.cancel_capture();
-                    self.open_pin_window(pin);
-                }
-                Err(e) => {
-                    log::error!("Pin failed: {e}");
-                    self.set_status(format!("贴图失败: {e}"));
-                    self.cancel_capture();
-                }
-            },
-            "save" => {
-                // Crop first, immediately drop full-screen capture buffers, then save!
-                let cropped = platform::crop_from_session(session_id, display_index, rect);
-                self.cancel_capture();
-                match cropped {
-                    Ok((img, info, _)) => {
-                        self.save_cropped_image(img, info.scale_factor);
-                    }
-                    Err(e) => {
-                        log::error!("Crop for save failed: {e}");
-                        self.set_status(format!("保存失败: {e}"));
-                    }
-                }
-            }
-            _ => {
-                self.cancel_capture();
-            }
+    /// Copy, pin or save `rect` of `display` and end the capture.
+    pub fn finish_capture(self, display: &CapturedDisplay, rect: Rect2f, action: CaptureAction) {
+        let done = match action {
+            CaptureAction::Copy => display.crop(rect).and_then(|image| {
+                copy_image(&image, display.info.scale_factor)?;
+                let (w, h) = (image.width(), image.height());
+                self.set_status(format!("已复制 {w} × {h} 到剪贴板"));
+                Ok(())
+            }),
+            CaptureAction::Pin => display.pin(rect).map(|pin| self.open_pin_window(pin)),
+            CaptureAction::Save => display
+                .crop(rect)
+                .map(|image| self.save_cropped_image(image, display.info.scale_factor)),
+        };
+        self.cancel_capture();
+        if let Err(e) = done {
+            log::error!("{action:?} failed: {e}");
+            let what = match action {
+                CaptureAction::Copy => "复制",
+                CaptureAction::Pin => "贴图",
+                CaptureAction::Save => "保存",
+            };
+            self.set_status(format!("{what}失败: {e}"));
         }
     }
 
@@ -351,7 +335,7 @@ impl AppStore {
             .as_ref()
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(platform::default_save_dir);
+            .unwrap_or_else(default_save_dir);
 
         if cfg.save_behavior == SaveBehavior::QuickSave {
             let target = dir.join(&file_name);
@@ -385,7 +369,7 @@ impl AppStore {
     }
 
     /// Open a floating always-on-top borderless pin window at the exact captured coordinates.
-    pub fn open_pin_window(self, pin: platform::PinImageData) {
+    pub fn open_pin_window(self, pin: PinImageData) {
         let pin_id = pin.id;
         let bounds = pin.initial_bounds;
         let width = bounds.width.max(24.0) as f32;
@@ -465,7 +449,7 @@ impl AppStore {
     }
 
     /// Copy an active pin's image back to the clipboard.
-    pub fn copy_pin(self, pin: &platform::PinImageData) {
+    pub fn copy_pin(self, pin: &PinImageData) {
         match copy_image(&pin.image, pin.scale_factor) {
             Ok(()) => self.set_status("已复制贴图到剪贴板"),
             Err(e) => self.set_status(format!("复制贴图失败: {e}")),
@@ -473,7 +457,7 @@ impl AppStore {
     }
 
     /// Save an active pin's image to disk.
-    pub fn save_pin(self, pin: &platform::PinImageData) {
+    pub fn save_pin(self, pin: &PinImageData) {
         self.save_cropped_image(pin.image.clone(), pin.scale_factor);
     }
 

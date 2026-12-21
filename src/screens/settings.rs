@@ -9,6 +9,7 @@ use nsh_core::prelude::*;
 use pixpaste_core::config::{ImageFormat, SHORTCUT_PRESETS, SaveBehavior};
 
 use crate::platform;
+use crate::session::default_save_dir;
 use crate::state::{AppStore, ShortcutStatus};
 use crate::ui::{
     BadgeTone, ButtonSize, ButtonVariant, IconName, IconSize, Motion, action_button, card, icon,
@@ -440,9 +441,7 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
                         store
                             .config
                             .with(|c| c.save_directory.clone())
-                            .unwrap_or_else(|| {
-                                platform::default_save_dir().to_string_lossy().into_owned()
-                            })
+                            .unwrap_or_else(|| default_save_dir().to_string_lossy().into_owned())
                     },
                     action_button(
                         "更改目录…",

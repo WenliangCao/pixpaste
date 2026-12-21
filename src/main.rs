@@ -2,7 +2,7 @@
 //!
 //! Supports `--settings` to open the Preferences window immediately (useful for
 //! first-run onboarding or visual inspection) and `--bench-capture` to run a
-//! real end-to-end ScreenCaptureKit + VisualEdgeIndex + ImageIO benchmark.
+//! real end-to-end benchmark of capture, visual edge index and PNG encoding.
 
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
@@ -31,14 +31,12 @@ fn main() -> std::process::ExitCode {
 
     let open_settings_preview = args.iter().any(|a| a == "--settings-preview");
 
-    #[cfg(target_os = "macos")]
-    platform::set_components(nsh_app_pixpaste::platform::register_native_components);
-
     let root = if open_settings_preview {
         platform::Root::of::<nsh_app_pixpaste::SettingsPreview>()
     } else {
         platform::Root::of::<nsh_app_pixpaste::App>()
-    };
+    }
+    .capabilities(nsh_app_pixpaste::capabilities());
 
     let mut options = platform::AppOptions {
         title: "Pixpaste".to_owned(),
@@ -70,9 +68,11 @@ fn main() -> std::process::ExitCode {
 #[cfg(target_os = "macos")]
 fn run_macos_live_benchmark() -> std::process::ExitCode {
     use nsh_app_pixpaste::platform;
+    use nsh_app_pixpaste::session::CaptureSession;
     use pixpaste_core::config::ImageFormat;
     use pixpaste_core::detect::{DetectionConfig, DisplayDetector};
     use pixpaste_core::geometry::{Point2f, Rect2f};
+    use std::sync::Arc;
     use std::time::Instant;
 
     let perms = platform::check_permissions();
@@ -96,7 +96,7 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
     let mut last_png_kb = 0.0f64;
 
     for run in 0..6 {
-        let session = match platform::begin_capture_session(false) {
+        let session = match CaptureSession::capture(false) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("Capture failed: {e}");
@@ -108,11 +108,11 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
         last_dims = (disp.info.pixel_width, disp.info.pixel_height);
 
         let t_sat = Instant::now();
-        let idx = disp.visual_index().cloned();
+        let idx = Arc::clone(disp.build_visual_index());
         let sat_ms = t_sat.elapsed().as_secs_f64() * 1000.0;
 
-        let detector = DisplayDetector::new(disp.info.clone(), &session.windows, idx);
-        let buf = disp.pixel_buffer();
+        let detector = DisplayDetector::new(disp.info.clone(), &session.windows, Some(idx));
+        let buf = Some(disp.image.as_buffer());
         let center = Point2f::new(disp.info.bounds.width * 0.5, disp.info.bounds.height * 0.5);
         let t_q = Instant::now();
         let cands = detector.query(center, &[], buf.as_ref(), DetectionConfig::default());
@@ -155,9 +155,9 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
             400.0_f64.min(disp.info.bounds.height),
         );
         let t_png = Instant::now();
-        let (cropped, info, _) = platform::crop_from_session(session.id, 0, crop_rect).unwrap();
+        let cropped = disp.crop(crop_rect).unwrap();
         let png_bytes = cropped
-            .encode(ImageFormat::Png, info.scale_factor, 100)
+            .encode(ImageFormat::Png, disp.info.scale_factor, 100)
             .unwrap();
         let png_ms = t_png.elapsed().as_secs_f64() * 1000.0;
         last_png_kb = png_bytes.len() as f64 / 1024.0;
@@ -180,11 +180,6 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
             query_times_us.push(q_us);
             crop_png_times.push(png_ms);
         }
-
-        // Immediately clear session to prove clean memory release.
-        drop(cropped);
-        drop(session);
-        platform::clear_capture_session();
     }
 
     let avg = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
@@ -210,7 +205,7 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
 
 #[cfg(target_os = "macos")]
 fn run_macos_reclaim_benchmark() -> std::process::ExitCode {
-    use nsh_app_pixpaste::platform;
+    use nsh_app_pixpaste::session::CaptureSession;
     let pid = std::process::id();
     let sample_footprint = |label: &str| {
         let out = std::process::Command::new("footprint")
@@ -228,19 +223,17 @@ fn run_macos_reclaim_benchmark() -> std::process::ExitCode {
 
     sample_footprint("1. Baseline (before capture)");
     for i in 0..5 {
-        let session = match platform::begin_capture_session(false) {
+        let session = match CaptureSession::capture(false) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("Capture {i} failed: {e}");
                 return std::process::ExitCode::FAILURE;
             }
         };
-        let _ = session.displays[0].visual_index();
+        session.displays[0].build_visual_index();
         if i == 0 {
-            sample_footprint("2. Active (frozen 2940x1912 CGImage + CFData + SAT)");
+            sample_footprint("2. Active (frozen 2940x1912 pixels + edge index)");
         }
-        drop(session);
-        platform::clear_capture_session();
     }
     std::thread::sleep(std::time::Duration::from_millis(250));
     sample_footprint("3. After 5 captures cleared (reclaimed)");

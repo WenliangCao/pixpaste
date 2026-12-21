@@ -1,8 +1,9 @@
-//! Key names that do not depend on the keyboard layout or an input method.
+//! Keys of a window that is one surface: their names and who hears them.
 
 use std::borrow::Cow;
 
-use nsh_core::prelude::KeyEvent;
+use nsh_core::element::desktop::current_window;
+use nsh_core::prelude::*;
 
 /// The key's place on the keyboard as a DOM `code` (`"KeyA"`, `"Digit0"`, `"Escape"`).
 ///
@@ -22,4 +23,16 @@ pub fn key_code(event: &KeyEvent) -> Cow<'_, str> {
         }
         _ => Cow::Borrowed(&event.key),
     }
+}
+
+/// Gives the current window's keys to `surface`, from the start and whenever the window
+/// gets the focus again.
+pub fn focus_with_window(surface: ElementRef) {
+    current_window().on_focus_change(move |focused| {
+        if focused {
+            surface.focus();
+        }
+    });
+    // Once it is mounted: before, there is nothing to focus.
+    spawn(async move { surface.focus() });
 }

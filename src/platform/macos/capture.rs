@@ -10,14 +10,13 @@
 //! immediately freed when the capture session closes.
 
 use std::ptr::NonNull;
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
 use objc2::{AnyThread, ClassType, msg_send, sel};
-use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGDataProvider, CGDirectDisplayID, CGDisplayBounds, CGGetActiveDisplayList, CGImage,
     CGImageByteOrderInfo, CGMainDisplayID,
@@ -29,9 +28,9 @@ use objc2_screen_capture_kit::{
     SCStreamConfiguration,
 };
 use pixpaste_core::RgbaImage;
-use pixpaste_core::color::sample_pixel;
-use pixpaste_core::detect::{PixelBufferRef, PixelFormat, VisualEdgeIndex};
 use pixpaste_core::geometry::{DisplayInfo, Rect2f};
+
+use crate::session::CapturedDisplay;
 
 /// Thread-safe wrapper around an immutable `CFRetained<CGImage>`.
 ///
@@ -47,138 +46,35 @@ impl SafeCGImage {
     pub fn as_cg_image(&self) -> &CGImage {
         &self.0
     }
-
-    #[inline]
-    pub fn width(&self) -> u32 {
-        CGImage::width(Some(&self.0)) as u32
-    }
-
-    #[inline]
-    pub fn height(&self) -> u32 {
-        CGImage::height(Some(&self.0)) as u32
-    }
-
-    /// Raw pointer suitable for `CALayer.setContents:` (toll-free bridged Objective-C object).
-    #[inline]
-    pub fn as_objc_ptr(&self) -> *mut AnyObject {
-        std::ptr::from_ref(&*self.0).cast_mut().cast()
-    }
 }
 
-/// Thread-safe wrapper around immutable `CFRetained<CFData>`.
-struct SafeCFData(CFRetained<CFData>);
-
-unsafe impl Send for SafeCFData {}
-unsafe impl Sync for SafeCFData {}
-
-/// One frozen display frame with lazy zero-copy pixel access & lazy visual edge index.
-pub struct CapturedDisplay {
-    pub info: DisplayInfo,
-    pub image: SafeCGImage,
-    bytes_per_row: usize,
-    pixel_format: PixelFormat,
-    raw_pixels: OnceLock<Option<SafeCFData>>,
-    pixels: OnceLock<Result<RgbaImage, String>>,
-    visual_index: OnceLock<VisualEdgeIndex>,
-}
-
-impl CapturedDisplay {
-    pub fn new(mut info: DisplayInfo, image: SafeCGImage) -> Self {
-        let w = image.width();
-        let h = image.height();
-        info.pixel_width = w;
-        info.pixel_height = h;
-        if info.bounds.width > 0.0 && w > 0 {
-            info.scale_factor = (w as f64 / info.bounds.width).max(1.0);
-        }
-        let bytes_per_row = CGImage::bytes_per_row(Some(image.as_cg_image()));
-        let bitmap_info = CGImage::bitmap_info(Some(image.as_cg_image()));
-        let byte_order = CGImageByteOrderInfo(bitmap_info.0 & 0x7000);
-        let pixel_format = if byte_order == CGImageByteOrderInfo::Order32Little {
-            PixelFormat::Bgra8
-        } else {
-            PixelFormat::Rgba8
-        };
-        Self {
-            info,
-            image,
-            bytes_per_row,
-            pixel_format,
-            raw_pixels: OnceLock::new(),
-            pixels: OnceLock::new(),
-            visual_index: OnceLock::new(),
-        }
-    }
-
-    /// Borrow the `CGImage`'s immutable backing bytes lazily (zero extra full-screen copy).
-    pub fn pixel_buffer(&self) -> Option<PixelBufferRef<'_>> {
-        let cf_data = self
-            .raw_pixels
-            .get_or_init(|| {
-                let provider = CGImage::data_provider(Some(self.image.as_cg_image()))?;
-                let data = CGDataProvider::data(Some(&provider))?;
-                Some(SafeCFData(data))
-            })
-            .as_ref()?;
-
-        let len = cf_data.0.length() as usize;
-        let ptr = cf_data.0.byte_ptr();
-        if ptr.is_null() || len == 0 {
-            return None;
-        }
-        let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
-        Some(PixelBufferRef {
-            data: slice,
-            width: self.info.pixel_width,
-            height: self.info.pixel_height,
-            bytes_per_row: self.bytes_per_row,
-            format: self.pixel_format,
-        })
-    }
-
-    /// The frame as owned RGBA pixels.
-    pub fn pixels(&self) -> Result<&RgbaImage, String> {
-        self.pixels
-            .get_or_init(|| {
-                let buf = self
-                    .pixel_buffer()
-                    .ok_or_else(|| "the frame has no pixels".to_owned())?;
-                let mut out = Vec::with_capacity(buf.width as usize * buf.height as usize * 4);
-                for y in 0..buf.height {
-                    for x in 0..buf.width {
-                        let c = sample_pixel(&buf, x, y).unwrap_or_default();
-                        out.extend_from_slice(&[c.r, c.g, c.b, 255]);
-                    }
-                }
-                RgbaImage::new(buf.width, buf.height, out)
-            })
-            .as_ref()
-            .map_err(Clone::clone)
-    }
-
-    /// Build or return the cached integral-image `VisualEdgeIndex`.
-    pub fn visual_index(&self) -> Option<&VisualEdgeIndex> {
-        let idx = self.visual_index.get_or_init(|| {
-            if let Some(buf) = self.pixel_buffer() {
-                VisualEdgeIndex::build(&buf, self.info.scale_factor)
+/// Copies the frame's pixels.
+fn frozen(info: DisplayInfo, image: &SafeCGImage) -> Result<CapturedDisplay, String> {
+    let image = image.as_cg_image();
+    let data = CGImage::data_provider(Some(image))
+        .and_then(|provider| CGDataProvider::data(Some(&provider)))
+        .ok_or("the frame has no pixels")?
+        .to_vec();
+    let little = CGImageByteOrderInfo(CGImage::bitmap_info(Some(image)).0 & 0x7000)
+        == CGImageByteOrderInfo::Order32Little;
+    let (width, height) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
+    let mut pixels = Vec::with_capacity(width * height * 4);
+    for row in data
+        .chunks(CGImage::bytes_per_row(Some(image)))
+        .take(height)
+    {
+        for p in row[..width * 4].as_chunks::<4>().0 {
+            pixels.extend_from_slice(&if little {
+                [p[2], p[1], p[0], 255]
             } else {
-                VisualEdgeIndex {
-                    grid_w: 0,
-                    grid_h: 0,
-                    stride_px: 2,
-                    sat_h: Vec::new(),
-                    sat_v: Vec::new(),
-                    edge_h: Vec::new(),
-                    edge_v: Vec::new(),
-                }
-            }
-        });
-        if idx.grid_w > 0 && idx.grid_h > 0 {
-            Some(idx)
-        } else {
-            None
+                [p[0], p[1], p[2], 255]
+            });
         }
     }
+    Ok(CapturedDisplay::new(
+        info,
+        RgbaImage::new(width as u32, height as u32, pixels)?,
+    ))
 }
 
 /// Enumerate active online displays via CoreGraphics (global top-left origin, `+y` down).
@@ -216,7 +112,7 @@ pub fn active_displays() -> Vec<DisplayInfo> {
 
 /// Capture all active displays in parallel using ScreenCaptureKit.
 /// Returns `(captured_displays, elapsed_ms)`.
-pub fn capture_all_displays() -> Result<(Vec<Arc<CapturedDisplay>>, f64), String> {
+pub fn capture_all_displays() -> Result<(Vec<CapturedDisplay>, f64), String> {
     let t0 = Instant::now();
     let displays = active_displays();
     if displays.is_empty() {
@@ -231,7 +127,7 @@ pub fn capture_all_displays() -> Result<(Vec<Arc<CapturedDisplay>>, f64), String
     let has_v15_rect: bool =
         unsafe { msg_send![cls, respondsToSelector: sel!(captureImageInRect:completionHandler:)] };
 
-    let mut results: Vec<Arc<CapturedDisplay>> = Vec::with_capacity(displays.len());
+    let mut results: Vec<CapturedDisplay> = Vec::with_capacity(displays.len());
 
     if has_v26_rect || has_v15_rect {
         // Launch all display captures concurrently!
@@ -253,7 +149,7 @@ pub fn capture_all_displays() -> Result<(Vec<Arc<CapturedDisplay>>, f64), String
             let img = rx
                 .recv_timeout(Duration::from_secs(5))
                 .map_err(|_| "ScreenCaptureKit timed out waiting for display frame".to_owned())??;
-            results.push(Arc::new(CapturedDisplay::new(disp, img)));
+            results.push(frozen(disp, &img)?);
         }
     } else {
         // Fallback for macOS 14.0–15.1 via SCShareableContent + SCContentFilter.
@@ -335,7 +231,7 @@ fn capture_rect_v15(rect: CGRect) -> mpsc::Receiver<Result<SafeCGImage, String>>
 }
 
 /// macOS 14.0–15.1 fallback path via `SCShareableContent` + `SCContentFilter`.
-fn capture_all_v14(displays: &[DisplayInfo]) -> Result<Vec<Arc<CapturedDisplay>>, String> {
+fn capture_all_v14(displays: &[DisplayInfo]) -> Result<Vec<CapturedDisplay>, String> {
     let (tx_sc, rx_sc) = mpsc::channel::<Result<Retained<SCShareableContent>, String>>();
     unsafe {
         let block = RcBlock::new(
@@ -417,7 +313,7 @@ fn capture_all_v14(displays: &[DisplayInfo]) -> Result<Vec<Arc<CapturedDisplay>>
         let img = rx
             .recv_timeout(Duration::from_secs(5))
             .map_err(|_| "SCScreenshotManager timed out".to_owned())??;
-        out.push(Arc::new(CapturedDisplay::new(disp, img)));
+        out.push(frozen(disp, &img)?);
     }
     Ok(out)
 }

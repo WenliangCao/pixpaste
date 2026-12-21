@@ -3,9 +3,12 @@
 
 pub mod platform;
 pub mod screens;
+pub mod session;
 pub mod state;
 pub mod ui;
 
+use nsh_core::JsonValue;
+use nsh_core::access::Capabilities;
 use nsh_core::desktop::{QuitMode, WindowAttributes, WindowKind, WindowPosition};
 use nsh_core::element::desktop::{
     MenuItem, on_app_quit, on_reopen, quit, set_quit_mode, set_tray, tray,
@@ -22,11 +25,13 @@ fn native(registry: &mut Registry) {
     registry.register::<App>();
 }
 
-/// Register Pixpaste's zero-copy macOS `NSView` / `CALayer` components for `nsh run` & `nsh package`.
-#[cfg(target_os = "macos")]
-#[native_components(macos)]
-fn components(components: &nsh_platform_macos::Components) {
-    platform::register_native_components(components);
+/// What `nsh.json` grants the app. `nsh` reads the file itself; a plain `cargo run` and the
+/// tests take it from here.
+pub fn capabilities() -> Capabilities {
+    serde_json::from_str(include_str!("../nsh.json"))
+        .map_err(|e: serde_json::Error| e.to_string())
+        .and_then(|manifest: JsonValue| Capabilities::from_json(&manifest["capabilities"]))
+        .expect("nsh.json is part of the build and its capabilities are valid")
 }
 
 /// Application root: owns the menu bar tray, global shortcut, and on-demand windows.
@@ -82,7 +87,7 @@ pub fn App() -> impl IntoElement {
 
     on_app_quit(move || async move {
         unregister_all_global_shortcuts();
-        platform::clear_capture_session();
+        store.cancel_capture();
     });
 
     let mut settings_attrs = WindowAttributes::default();

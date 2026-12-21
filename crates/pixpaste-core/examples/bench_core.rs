@@ -79,7 +79,7 @@ fn bench_resolution(label: &str, w: u32, h: u32, scale: f64) {
         layer: 0,
         alpha: 1.0,
     }];
-    let detector = DisplayDetector::new(display.clone(), &windows, Some(index));
+    let detector = DisplayDetector::new(display.clone(), &windows, Some(index.into()));
 
     // 2. Per-cursor 3-tier smart query (1000 iterations)
     let probe = Point2f::new((w as f64 / scale) * 0.35, (h as f64 / scale) * 0.32);

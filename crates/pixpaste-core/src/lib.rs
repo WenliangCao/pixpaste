@@ -10,6 +10,7 @@ pub mod config;
 pub mod detect;
 pub mod geometry;
 pub mod image;
+pub mod overlay;
 pub mod pin;
 pub mod platform;
 pub mod selection;
@@ -22,4 +23,5 @@ pub use detect::{
 };
 pub use geometry::{DisplayInfo, PixelRect, Point2f, Rect2f, Size2f};
 pub use image::RgbaImage;
+pub use overlay::OverlayState;
 pub use selection::{CursorHint, ResizeHandle, SelectionAction, SelectionMode, SelectionState};
