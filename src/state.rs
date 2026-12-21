@@ -382,7 +382,10 @@ impl AppStore {
             return;
         }
 
-        // The default format first; the name's extension picks another.
+        // The system's panel has a menu of formats. Where it cannot show (off the main
+        // thread, as in tests, or off macOS), NSH's dialog takes the format from the name,
+        // the default first.
+        let panel = platform::ask_save_path("保存截图", &file_name, &dir, cfg.image_format);
         let formats = std::iter::once(cfg.image_format).chain(
             ImageFormat::ALL
                 .into_iter()
@@ -405,7 +408,11 @@ impl AppStore {
         // dialog would go with them.
         self.owner.run(|| {
             spawn(async move {
-                match pick_save_path(dialog).await {
+                let chosen = match panel {
+                    Ok(answer) => answer.await.unwrap_or(Ok(None)),
+                    Err(_) => pick_save_path(dialog).await,
+                };
+                match chosen {
                     Ok(Some(path)) => {
                         let format = ImageFormat::from_path(&path).unwrap_or(cfg.image_format);
                         if let Err(e) = image.save(&path, format, scale_factor, cfg.jpeg_quality) {

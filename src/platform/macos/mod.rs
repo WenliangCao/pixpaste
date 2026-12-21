@@ -5,6 +5,7 @@ mod accessibility;
 mod capture;
 mod permissions;
 mod relaunch;
+mod save_panel;
 mod windows;
 
 use std::time::Instant;
@@ -21,6 +22,7 @@ pub use permissions::{
     request_accessibility_prompt, request_screen_recording,
 };
 pub use relaunch::reopen_after_quit;
+pub use save_panel::ask_save_path;
 
 use super::Screens;
 

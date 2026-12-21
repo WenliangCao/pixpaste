@@ -37,6 +37,16 @@ pub fn capture_window(_window_id: u32, _width: u32, _height: u32) -> Result<Rgba
     Err("Window capture is only available on macOS for now".into())
 }
 
+/// There is no save panel of the app's own: NSH's save dialog is used.
+pub fn ask_save_path(
+    _title: &str,
+    _file_name: &str,
+    _directory: &std::path::Path,
+    _format: pixpaste_core::config::ImageFormat,
+) -> Result<tokio::sync::oneshot::Receiver<Result<Option<std::path::PathBuf>, String>>, String> {
+    Err("no save panel of the app's own here".into())
+}
+
 pub fn pointer_position() -> Option<Point2f> {
     None
 }
