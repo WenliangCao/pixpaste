@@ -9,6 +9,7 @@ pub mod color;
 pub mod config;
 pub mod detect;
 pub mod geometry;
+pub mod image;
 pub mod platform;
 pub mod selection;
 
