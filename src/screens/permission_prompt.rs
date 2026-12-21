@@ -1,6 +1,7 @@
 //! Screen Recording permission guidance window shown only if capture is invoked
 //! before macOS Screen Recording permission has been granted.
 
+use nsh_core::element::desktop::quit;
 use nsh_core::prelude::*;
 
 use crate::platform;
@@ -38,7 +39,7 @@ pub fn permission_prompt_view(store: AppStore) -> impl IntoElement {
                                 .text_color(move || ui_tokens().foreground),
                         )
                         .child(
-                            text("在「系统设置 → 隐私与安全性 → 录屏与系统录音」中打开 Pixpaste。")
+                            text("在「系统设置 → 隐私与安全性 → 录屏与系统录音」中打开 Pixpaste，再点「重新打开」。")
                                 .text_size(px(12.0))
                                 .text_color(move || ui_tokens().muted_foreground),
                         ),
@@ -51,7 +52,7 @@ pub fn permission_prompt_view(store: AppStore) -> impl IntoElement {
                 .justify_between()
                 .gap_2()
                 .child(action_button(
-                    "重新检测",
+                    "重新打开",
                     ButtonVariant::Secondary,
                     ButtonSize::Md,
                     Some(IconName::Refresh),
@@ -60,6 +61,11 @@ pub fn permission_prompt_view(store: AppStore) -> impl IntoElement {
                         if store.permissions.with_untracked(|p| p.screen_recording) {
                             store.permission_prompt_open.set(false);
                             store.start_capture();
+                            return;
+                        }
+                        match platform::reopen_after_quit() {
+                            Ok(()) => quit(),
+                            Err(e) => log::error!("Could not reopen the app: {e}"),
                         }
                     },
                 ))

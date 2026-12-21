@@ -4,6 +4,7 @@
 mod accessibility;
 mod capture;
 mod permissions;
+mod relaunch;
 mod windows;
 
 use std::time::Instant;
@@ -18,6 +19,7 @@ pub use permissions::{
     check_permissions, open_accessibility_settings, open_screen_recording_settings,
     request_accessibility_prompt, request_screen_recording,
 };
+pub use relaunch::reopen_after_quit;
 
 use super::Screens;
 

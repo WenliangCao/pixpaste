@@ -25,6 +25,10 @@ pub fn request_accessibility_prompt() -> bool {
 pub fn open_screen_recording_settings() {}
 pub fn open_accessibility_settings() {}
 
+pub fn reopen_after_quit() -> Result<(), String> {
+    Err("Reopening is only available on macOS for now".into())
+}
+
 pub fn capture_screens() -> Result<Screens, String> {
     Err("Screen capture is only available on macOS for now".into())
 }
