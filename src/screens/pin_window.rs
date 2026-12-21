@@ -24,6 +24,8 @@ const KEY_ZOOM: f64 = 1.12;
 pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement + use<> {
     let pin_id = pin.id;
     let pin = Rc::new(pin.clone());
+    // A window cut out keeps its own rounded edge; a square frame would cut across it.
+    let framed = !pin.image.has_alpha();
     let base = pin.initial_bounds.size();
     let source = ImageSrc::rgba(
         pin.image.width(),
@@ -127,7 +129,7 @@ pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement 
                 .absolute()
                 .inset_0()
                 .pointer_events(PointerEvents::None)
-                .border(px(1.0))
+                .border(px(if framed { 1.0 } else { 0.0 }))
                 .border_color(move || {
                     if hovered.get() {
                         ui_tokens().pin_border_hover

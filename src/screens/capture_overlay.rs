@@ -34,6 +34,8 @@ const BADGE_SIZE: Size2f = Size2f::new(120.0, 24.0);
 /// Below this side, handles would cover the selection.
 const MIN_SIDE_WITH_HANDLES: f64 = 12.0;
 const HANDLE: f32 = 9.0;
+/// How far, in points, a selection may be from a window's frame to cut the window out.
+const WINDOW_FRAME_SLACK: f64 = 0.5;
 
 const MAGNIFIER_COLS: usize = 13;
 const MAGNIFIER_ROWS: usize = 9;
@@ -72,10 +74,17 @@ pub fn capture_overlay_view(
 
     let run = {
         let display = Arc::clone(&display);
+        // Front to back, so the window seen wins over one of the same frame behind it.
+        let frames: Rc<[(u32, Rect2f)]> = windows.iter().map(|w| (w.id, w.bounds)).collect();
         move |action: CaptureAction| {
             let rect = overlay.with_untracked(|o| o.selection.active_rect());
             if let Some(rect) = rect {
-                store.finish_capture(&display, rect, action);
+                let global = display.info.local_to_global_rect(rect);
+                let window = frames
+                    .iter()
+                    .find(|(_, frame)| frame.approx_eq(global, WINDOW_FRAME_SLACK))
+                    .map(|(id, _)| *id);
+                store.finish_capture(&display, rect, window, action);
             }
         }
     };

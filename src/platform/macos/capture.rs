@@ -8,6 +8,40 @@ use screencapturekit::stream::content_filter::SCContentFilter;
 
 use crate::session::CapturedDisplay;
 
+/// The window `window_id` alone, `width` x `height` pixels, without its shadow and with
+/// whatever is behind it left clear. Fails if the window is gone or the size differs.
+pub fn capture_window(window_id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
+    let content = SCShareableContent::create()
+        .with_on_screen_windows_only(true)
+        .get()
+        .map_err(|e| e.to_string())?;
+    let window = content
+        .windows()
+        .into_iter()
+        .find(|w| w.window_id() == window_id)
+        .ok_or_else(|| format!("window {window_id} is no longer on screen"))?;
+    let filter = SCContentFilter::create()
+        .with_window(&window)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let config = SCStreamConfiguration::new()
+        .with_width(width)
+        .with_height(height)
+        .with_shows_cursor(false)
+        .with_ignores_shadows_single_window(true)
+        .map_err(|e| e.to_string())?;
+    let image = SCScreenshotManager::capture_image(&filter, &config).map_err(|e| e.to_string())?;
+    let size = (image.width() as u32, image.height() as u32);
+    if size != (width, height) {
+        return Err(format!(
+            "the window came as {}x{}, not {width}x{height}",
+            size.0, size.1
+        ));
+    }
+    // Core Graphics draws it premultiplied.
+    RgbaImage::from_premultiplied(width, height, image.rgba_data().map_err(|e| e.to_string())?)
+}
+
 /// Freezes the displays of `content` at the same time, the primary one first.
 pub fn capture_displays(content: &SCShareableContent) -> Result<Vec<CapturedDisplay>, String> {
     let mut displays = content.displays();

@@ -15,6 +15,7 @@ use pixpaste_core::platform::CaptureMetrics;
 use screencapturekit::shareable_content::SCShareableContent;
 
 pub use accessibility::AxProbeWorker;
+pub use capture::capture_window;
 pub use permissions::{
     check_permissions, open_accessibility_settings, open_screen_recording_settings,
     request_accessibility_prompt, request_screen_recording,

@@ -52,16 +52,30 @@ impl CapturedDisplay {
         self.visual_index.get()
     }
 
-    /// The pixels of `rect`, in points of this display.
-    pub fn crop(&self, rect: Rect2f) -> Result<RgbaImage, String> {
-        self.image.crop(self.info.local_rect_to_pixels(rect))
+    /// The pixels of `rect`, in points of this display. When `rect` is the frame of
+    /// `window`, the window is cut out, clear outside its rounded corners; if that fails,
+    /// the frozen pixels are taken as they are.
+    pub fn crop(&self, rect: Rect2f, window: Option<u32>) -> Result<RgbaImage, String> {
+        let frozen = self.image.crop(self.info.local_rect_to_pixels(rect))?;
+        let Some(window) = window else {
+            return Ok(frozen);
+        };
+        // The screen draws a window's border over its outermost point.
+        let edge = self.info.scale_factor.ceil() as u32;
+        platform::capture_window(window, frozen.width(), frozen.height())
+            .and_then(|alone| frozen.cut_out(&alone, edge))
+            .or_else(|e| {
+                log::warn!("Window {window} is taken with what is behind it: {e}");
+                Ok(frozen)
+            })
     }
 
-    /// The pixels of `rect` as a new pin over the place they came from.
-    pub fn pin(&self, rect: Rect2f) -> Result<PinImageData, String> {
+    /// The pixels of `rect` as a new pin over the place they came from, cut out as
+    /// [`Self::crop`] does.
+    pub fn pin(&self, rect: Rect2f, window: Option<u32>) -> Result<PinImageData, String> {
         Ok(PinImageData {
             id: next_id(),
-            image: self.crop(rect)?,
+            image: self.crop(rect, window)?,
             scale_factor: self.info.scale_factor,
             initial_bounds: self.info.local_to_global_rect(rect),
         })

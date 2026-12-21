@@ -35,7 +35,7 @@ The capture overlay and pins lie over arbitrary pictures, so their tokens are th
 | `capture_accent`, `capture_contrast`, `capture_handle` | `#0A84FF`, `#000000` 0.35α, `#FFFFFF` | Selection outline, its contrast line, resize handles |
 | `hud_border`, `hud_foreground`, `hud_muted_foreground` | `#FFFFFF` 0.18α, `#F5F5FA`, `#A6A6B3` | Size badge and magnifier labels |
 | `magnifier_grid`, `magnifier_void` | `#FFFFFF` 0.12α, `#1F1F24` | Magnifier grid, cells beyond the screen edge |
-| `pin_border`, `pin_border_hover` | `#80808C` 0.25α, `#0A84FF` 0.85α | Hairline around a pinned image |
+| `pin_border`, `pin_border_hover` | `#80808C` 0.25α, `#0A84FF` 0.85α | Hairline around a pinned image; a window cut out keeps its own rounded edge instead |
 
 ## 3. Typography, Spacing & Radius Scale
 

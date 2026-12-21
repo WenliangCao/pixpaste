@@ -329,15 +329,24 @@ impl AppStore {
         }
     }
 
-    /// Copy, pin or save `rect` of `display` and end the capture.
-    pub fn finish_capture(self, display: &CapturedDisplay, rect: Rect2f, action: CaptureAction) {
+    /// Copy, pin or save `rect` of `display` and end the capture. `window` is the window
+    /// whose whole frame `rect` is, to cut it out.
+    pub fn finish_capture(
+        self,
+        display: &CapturedDisplay,
+        rect: Rect2f,
+        window: Option<u32>,
+        action: CaptureAction,
+    ) {
         let done = match action {
             CaptureAction::Copy => display
-                .crop(rect)
+                .crop(rect, window)
                 .and_then(|image| copy_image(&image, display.info.scale_factor)),
-            CaptureAction::Pin => display.pin(rect).map(|pin| self.open_pin_window(pin)),
+            CaptureAction::Pin => display
+                .pin(rect, window)
+                .map(|pin| self.open_pin_window(pin)),
             CaptureAction::Save => display
-                .crop(rect)
+                .crop(rect, window)
                 .map(|image| self.save_cropped_image(image, display.info.scale_factor)),
         };
         self.cancel_capture();

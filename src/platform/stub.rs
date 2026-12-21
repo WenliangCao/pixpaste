@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use pixpaste_core::platform::PermissionStatus;
-use pixpaste_core::{Point2f, Rect2f};
+use pixpaste_core::{Point2f, Rect2f, RgbaImage};
 
 use super::Screens;
 
@@ -31,6 +31,10 @@ pub fn reopen_after_quit() -> Result<(), String> {
 
 pub fn capture_screens() -> Result<Screens, String> {
     Err("Screen capture is only available on macOS for now".into())
+}
+
+pub fn capture_window(_window_id: u32, _width: u32, _height: u32) -> Result<RgbaImage, String> {
+    Err("Window capture is only available on macOS for now".into())
 }
 
 pub fn pointer_position() -> Option<Point2f> {
