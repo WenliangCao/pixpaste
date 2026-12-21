@@ -35,14 +35,15 @@ nsh check
 ## 打开 APP
 
 ```bash
-nsh package --target macos --sign -
+nsh package --target macos --sign "Apple Development"
 pkill -f 'Pixpaste.app/Contents/MacOS/Pixpaste'
 open "$PWD/.nsh/out/Pixpaste.app"
 pgrep -fl 'Pixpaste.app/Contents/MacOS/Pixpaste'
 ```
 
 - Pixpaste 是菜单栏应用，启动后没有窗口，也没有 Dock 图标。再执行一次 `open` 会打开偏好设置窗口。
-- 截屏需要「屏幕录制」权限，由用户自己在系统设置里授予。ad hoc 签名每次重新打包都会变，可能需要重新授权。
+- 截屏需要「屏幕录制」权限，由用户自己在系统设置里授予。授权后要重新打开 APP 才生效。
+- 打包必须用开发证书签名，不要用 `--sign -`。临时签名每次打包都会变，之前的授权随之失效，而系统设置里的开关仍显示为打开。
 - 默认快捷键是 `F1`，与 Snipaste 相同，两个应用同时运行时可能冲突。
 
 ## 已知欠账
