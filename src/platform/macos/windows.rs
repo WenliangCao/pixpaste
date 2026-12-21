@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use pixpaste_core::detect::WindowCandidate;
 use pixpaste_core::geometry::Rect2f;
+use screencapturekit::cg::CGRect;
 use screencapturekit::shareable_content::ContentSnapshot;
 
 /// Window ids from the frontmost to the backmost.
@@ -24,6 +25,11 @@ pub fn stacking_order() -> Vec<u32> {
 /// name (it closed or opened between the two queries) is left out.
 pub fn candidates(snapshot: &ContentSnapshot, order: &[u32], own_pid: i32) -> Vec<WindowCandidate> {
     let by_id: HashMap<u32, _> = snapshot.windows.iter().map(|w| (w.window_id, w)).collect();
+    // The Dock and similar helpers keep a clear window over a whole display, above every
+    // normal window. Selecting it would hide what is really under the pointer.
+    let is_screen_layer = |layer: i32, frame: CGRect| {
+        layer > 0 && snapshot.displays.iter().any(|d| covers(frame, d.frame))
+    };
 
     order
         .iter()
@@ -34,6 +40,9 @@ pub fn candidates(snapshot: &ContentSnapshot, order: &[u32], own_pid: i32) -> Ve
                 .and_then(|i| snapshot.applications.get(i))?;
             // Skip desktop wallpaper (< 0) and screen-saver / cursor overlays (>= 1000).
             if owner.process_id == own_pid || !(0..1000).contains(&w.window_layer) {
+                return None;
+            }
+            if is_screen_layer(w.window_layer, w.frame) {
                 return None;
             }
             let bounds = Rect2f::new(
@@ -62,11 +71,20 @@ pub fn candidates(snapshot: &ContentSnapshot, order: &[u32], own_pid: i32) -> Ve
         .collect()
 }
 
+/// Whether `outer` contains all of `inner`.
+fn covers(outer: CGRect, inner: CGRect) -> bool {
+    outer.origin.x <= inner.origin.x
+        && outer.origin.y <= inner.origin.y
+        && outer.origin.x + outer.size.width >= inner.origin.x + inner.size.width
+        && outer.origin.y + outer.size.height >= inner.origin.y + inner.size.height
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use screencapturekit::cg::CGRect;
-    use screencapturekit::shareable_content::{ApplicationSnapshot, WindowSnapshot};
+    use screencapturekit::shareable_content::{
+        ApplicationSnapshot, DisplaySnapshot, WindowSnapshot,
+    };
 
     fn window(id: u32, layer: i32, app: usize, side: f64) -> WindowSnapshot {
         WindowSnapshot {
@@ -112,5 +130,34 @@ mod tests {
             .map(|w| w.id)
             .collect();
         assert_eq!(ids, [2, 1]);
+    }
+
+    #[test]
+    fn a_clear_window_over_the_whole_display_does_not_hide_the_others() {
+        let display = CGRect::new(0.0, 0.0, 1470.0, 956.0);
+        let full = |id, layer| WindowSnapshot {
+            frame: display,
+            ..window(id, layer, 0, 0.0)
+        };
+        let snapshot = ContentSnapshot {
+            displays: vec![DisplaySnapshot {
+                display_id: 1,
+                width: 1470,
+                height: 956,
+                frame: display,
+            }],
+            applications: vec![app(7, "Dock")],
+            windows: vec![
+                full(1, 20),            // the Dock's
+                window(2, 3, 0, 300.0), // a floating panel stays selectable
+                full(3, 0),             // a full-screen app too
+            ],
+            ..Default::default()
+        };
+        let ids: Vec<u32> = candidates(&snapshot, &[1, 2, 3], 42)
+            .iter()
+            .map(|w| w.id)
+            .collect();
+        assert_eq!(ids, [2, 3]);
     }
 }
