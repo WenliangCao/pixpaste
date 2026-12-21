@@ -18,7 +18,7 @@ use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
 use pixpaste_core::RgbaImage;
-use pixpaste_core::config::{AppConfig, SaveBehavior};
+use pixpaste_core::config::{AppConfig, ImageFormat, SaveBehavior};
 use pixpaste_core::geometry::{Point2f, Rect2f};
 use pixpaste_core::platform::PermissionStatus;
 
@@ -365,8 +365,8 @@ impl AppStore {
     /// Save a cropped image via Quick Save or native macOS Save dialog.
     pub fn save_cropped_image(self, image: RgbaImage, scale_factor: f64) {
         let cfg = self.config.get_untracked();
-        let ts = Local::now().format("%Y%m%d_%H%M%S").to_string();
-        let file_name = cfg.default_filename(&ts);
+        let taken = Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
+        let file_name = cfg.default_filename(&taken);
         let dir = cfg
             .save_directory
             .as_ref()
@@ -382,26 +382,40 @@ impl AppStore {
             return;
         }
 
-        let ext = cfg.image_format.extension().to_owned();
-        let filter_name = cfg.image_format.display_name().to_owned();
-        spawn(async move {
-            let dialog = SaveDialog::new()
+        // The default format first; the name's extension picks another.
+        let formats = std::iter::once(cfg.image_format).chain(
+            ImageFormat::ALL
+                .into_iter()
+                .filter(|f| *f != cfg.image_format),
+        );
+        let dialog = formats.fold(
+            SaveDialog::new()
                 .title("保存截图")
                 .button_label("保存")
                 .file_name(file_name)
-                .directory(dir)
-                .filter(FileFilter::new(filter_name, [ext]));
-            match pick_save_path(dialog).await {
-                Ok(Some(path)) => {
-                    if let Err(e) =
-                        image.save(&path, cfg.image_format, scale_factor, cfg.jpeg_quality)
-                    {
-                        self.report_error(format!("保存失败: {e}"));
+                .directory(dir),
+            |dialog, f| {
+                dialog.filter(FileFilter::new(
+                    f.display_name(),
+                    f.extensions().iter().copied(),
+                ))
+            },
+        );
+        // The app's own owner: the capture's windows close at once, and the task and the
+        // dialog would go with them.
+        self.owner.run(|| {
+            spawn(async move {
+                match pick_save_path(dialog).await {
+                    Ok(Some(path)) => {
+                        let format = ImageFormat::from_path(&path).unwrap_or(cfg.image_format);
+                        if let Err(e) = image.save(&path, format, scale_factor, cfg.jpeg_quality) {
+                            self.report_error(format!("保存失败: {e}"));
+                        }
                     }
+                    Ok(None) => {}
+                    Err(e) => self.report_error(format!("打开保存对话框失败: {e}")),
                 }
-                Ok(None) => {}
-                Err(e) => self.report_error(format!("打开保存对话框失败: {e}")),
-            }
+            });
         });
     }
 

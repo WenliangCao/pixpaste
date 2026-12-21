@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::DragOptions;
 use nsh_testing::Headless;
-use pixpaste_core::{DisplayInfo, Point2f, Rect2f, RgbaImage, WindowCandidate};
+use pixpaste_core::{DisplayInfo, Point2f, Rect2f, RgbaImage, SaveBehavior, WindowCandidate};
 
 #[test]
 fn settings_tabs_selects_switches_and_reset_work_end_to_end() {
@@ -135,7 +135,10 @@ const OVERLAY: &str = "label:截图选区";
 fn OverlayPreview() -> impl IntoElement {
     let store = AppStore::new();
     // Only the test's own window counts, not what is really on the screen.
-    store.config.update(|c| c.detect_accessibility = false);
+    store.config.update(|c| {
+        c.detect_accessibility = false;
+        c.save_behavior = SaveBehavior::AskEveryTime;
+    });
     let info = DisplayInfo {
         id: 1,
         name: "Test".to_owned(),
@@ -232,6 +235,38 @@ fn the_mosaic_tool_covers_a_dragged_area_until_command_z() {
     app.press("复制").unwrap();
     app.wait_for_gone(OVERLAY, Duration::from_secs(2)).unwrap();
     app.wait_for("text:error: None").unwrap();
+}
+
+#[test]
+fn saving_asks_where_and_takes_the_format_from_the_name_chosen() {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("saved-capture.jpg");
+    let _ = std::fs::remove_file(&path);
+    let mut app = start_desktop::<OverlayPreview>();
+    app.on_pick_save_path(Some(path.clone())).unwrap();
+    app.wait_for(OVERLAY).unwrap();
+    app.drag(OVERLAY, Point::default(), DragOptions::default())
+        .unwrap();
+    app.wait_for("440 × 280").unwrap();
+    app.press("保存").unwrap();
+    app.wait_for_gone(OVERLAY, Duration::from_secs(2)).unwrap();
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !path.exists() && std::time::Instant::now() < deadline {
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+    let bytes = std::fs::read(&path).expect("the capture was not saved");
+    assert!(bytes.starts_with(&[0xFF, 0xD8, 0xFF]), "not a JPEG");
+    let Some(nsh_core::file_dialog::FileRequest::SaveDialog(dialog)) =
+        app.screen().file_requests().first().cloned()
+    else {
+        panic!("no save dialog was shown");
+    };
+    let name = dialog.file_name.unwrap();
+    assert!(
+        name.starts_with("Pixpaste_") && name.ends_with(".png") && name.len() == 32,
+        "{name}"
+    );
+    std::fs::remove_file(&path).unwrap();
 }
 
 #[test]
