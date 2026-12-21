@@ -12,18 +12,30 @@ use crate::platform;
 use crate::session::default_save_dir;
 use crate::state::{AppStore, ShortcutStatus};
 use crate::ui::{
-    BadgeTone, ButtonSize, ButtonVariant, IconName, IconSize, Motion, action_button, card, icon,
-    kbd, section_header, select_field, separator, setting_row, status_badge, switch_control,
-    ui_tokens,
+    BadgeTone, ButtonSize, ButtonVariant, IconName, IconSize, Motion, action_button, card,
+    detail_text, icon, kbd, section_header, select_field, separator, setting_row, setting_row_with,
+    status_badge, switch_control, ui_tokens,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SettingsTab {
     General,
-    SmartDetect,
+    Capture,
     SaveAndPin,
     Permissions,
 }
+
+/// The keys of a capture, two to a line. The toolbar already shows its own.
+const CAPTURE_KEYS: [(&str, &str); 8] = [
+    ("Tab", "切换识别层级"),
+    ("⌘A", "全选"),
+    ("方向键", "移动选区"),
+    ("⇧方向键", "调整大小"),
+    ("⌥方向键", "移动 1 像素"),
+    ("Esc", "取消"),
+    ("C", "复制颜色"),
+    ("⇧", "切换颜色格式"),
+];
 
 pub fn settings_view(store: AppStore) -> impl IntoElement {
     let active_tab = signal(SettingsTab::General);
@@ -31,61 +43,14 @@ pub fn settings_view(store: AppStore) -> impl IntoElement {
     view()
         .flex_1()
         .bg(move || ui_tokens().canvas)
-        // Header + segmented macOS-style tabs
+        // Segmented tabs
         .child(
             view()
                 .px(px(20.0))
-                .pt(px(16.0))
-                .pb(px(12.0))
-                .gap(px(12.0))
+                .py(px(12.0))
                 .border_b_1()
                 .border_color(move || ui_tokens().border)
                 .bg(move || ui_tokens().surface)
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_2p5()
-                                .child(
-                                    view()
-                                        .size(px(28.0))
-                                        .rounded(px(7.0))
-                                        .items_center()
-                                        .justify_center()
-                                        .bg(move || ui_tokens().accent_tint)
-                                        .child(icon(IconName::Capture, IconSize::Md, || {
-                                            ui_tokens().primary
-                                        })),
-                                )
-                                .child(
-                                    view()
-                                        .gap(px(1.0))
-                                        .child(
-                                            text("Pixpaste 偏好设置")
-                                                .text_size(px(14.5))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(move || ui_tokens().foreground),
-                                        )
-                                        .child(
-                                            text("轻量、原生、像素级精确的截图与贴图工具")
-                                                .text_size(px(11.5))
-                                                .text_color(move || ui_tokens().muted_foreground),
-                                        ),
-                                ),
-                        )
-                        .child(action_button(
-                            "立即截图",
-                            ButtonVariant::Primary,
-                            ButtonSize::Sm,
-                            Some(IconName::Capture),
-                            move || store.start_capture(),
-                        )),
-                )
                 .child(tab_bar(active_tab)),
         )
         // Scrollable tab content
@@ -99,8 +64,8 @@ pub fn settings_view(store: AppStore) -> impl IntoElement {
                         move || general_tab(store),
                     ))
                     .child(when(
-                        move || active_tab.get() == SettingsTab::SmartDetect,
-                        move || smart_detect_tab(store),
+                        move || active_tab.get() == SettingsTab::Capture,
+                        move || capture_tab(store),
                     ))
                     .child(when(
                         move || active_tab.get() == SettingsTab::SaveAndPin,
@@ -112,7 +77,7 @@ pub fn settings_view(store: AppStore) -> impl IntoElement {
                     )),
             ),
         )
-        // Compact status footer
+        // Actions, and the last error if there is one
         .child(
             view()
                 .px(px(20.0))
@@ -122,16 +87,12 @@ pub fn settings_view(store: AppStore) -> impl IntoElement {
                 .bg(move || ui_tokens().surface)
                 .flex_row()
                 .items_center()
-                .justify_between()
+                .gap_2()
                 .child(
-                    text(move || {
-                        store
-                            .last_status
-                            .get()
-                            .unwrap_or_else(|| SharedString::from("常驻菜单栏 · 空闲零轮询"))
-                    })
-                    .text_size(px(11.5))
-                    .text_color(move || ui_tokens().muted_foreground),
+                    text(move || store.last_error.get().unwrap_or_default())
+                        .flex_1()
+                        .text_size(px(12.0))
+                        .text_color(move || ui_tokens().destructive),
                 )
                 .child(action_button(
                     "恢复默认",
@@ -139,16 +100,23 @@ pub fn settings_view(store: AppStore) -> impl IntoElement {
                     ButtonSize::Sm,
                     None,
                     move || store.reset_config(),
+                ))
+                .child(action_button(
+                    "立即截图",
+                    ButtonVariant::Primary,
+                    ButtonSize::Sm,
+                    Some(IconName::Capture),
+                    move || store.start_capture(),
                 )),
         )
 }
 
 fn tab_bar(active: Signal<SettingsTab>) -> impl IntoElement {
     let entries = [
-        (SettingsTab::General, IconName::Keyboard, "通用与快捷键"),
-        (SettingsTab::SmartDetect, IconName::Sparkles, "智能识别"),
+        (SettingsTab::General, IconName::Settings, "通用"),
+        (SettingsTab::Capture, IconName::Capture, "截图"),
         (SettingsTab::SaveAndPin, IconName::Pin, "保存与贴图"),
-        (SettingsTab::Permissions, IconName::Shield, "权限与关于"),
+        (SettingsTab::Permissions, IconName::Shield, "权限"),
     ];
 
     let mut list = tabs()
@@ -217,27 +185,17 @@ fn general_tab(store: AppStore) -> impl IntoElement {
 
     view()
         .gap(px(14.0))
-        .child(section_header("全局快捷键"))
         .child(
             card()
                 .child(setting_row(
-                    "触发截图快捷键",
-                    "在任何应用中一键冻结屏幕并进入截图状态",
+                    "截图快捷键",
                     view()
                         .flex_row()
                         .items_center()
                         .gap_2()
-                        .child(status_badge(
-                            move || match store.shortcut_status.get() {
-                                ShortcutStatus::Active => "已生效",
-                                ShortcutStatus::Conflict => "快捷键冲突",
-                                ShortcutStatus::Pending => "待注册",
-                            },
-                            move || match store.shortcut_status.get() {
-                                ShortcutStatus::Active => BadgeTone::Success,
-                                ShortcutStatus::Conflict => BadgeTone::Warning,
-                                ShortcutStatus::Pending => BadgeTone::Neutral,
-                            },
+                        .child(when(
+                            move || store.shortcut_status.get() == ShortcutStatus::Conflict,
+                            || status_badge("已被占用", || BadgeTone::Warning),
                         ))
                         .child(select_field(
                             "截图快捷键",
@@ -258,108 +216,88 @@ fn general_tab(store: AppStore) -> impl IntoElement {
                             move |next| {
                                 if let Some(val) = next {
                                     store.update_config(|c| c.capture_shortcut = val.to_string());
-                                    store.set_status(format!("已更新快捷键为 {val}"));
                                 }
                             },
                         )),
                 ))
                 .child(separator())
                 .child(setting_row(
-                    "登录时自动启动",
-                    "随 macOS 启动常驻菜单栏（打包版应用生效）",
+                    "登录时启动",
                     switch_control(
-                        "登录时自动启动",
+                        "登录时启动",
                         move || store.launch_at_login_enabled.get(),
                         move |v| store.toggle_launch_at_login(v),
                     ),
-                )),
+                ))
+                .child(separator())
+                .child(setting_row("版本", detail_text(env!("CARGO_PKG_VERSION")))),
         )
-        .child(section_header("截图交互快捷键速查"))
+        .child(section_header("截图中的按键"))
         .child(
             card()
-                .p(px(12.0))
-                .gap(px(6.0))
-                .child(shortcut_hint_row(
-                    "Tab / 滚轮",
-                    "切换智能识别层级（子元素 ↔ 容器 ↔ 窗口 ↔ 屏幕）",
-                ))
-                .child(shortcut_hint_row(
-                    "方向键 / WASD",
-                    "1pt 精细移动选区（按住 Option 为 1 物理像素，Shift 调整尺寸）",
-                ))
-                .child(shortcut_hint_row(
-                    "C / Shift",
-                    "复制光标处像素色值（按住 Shift 切换 HEX / RGB）",
-                ))
-                .child(shortcut_hint_row(
-                    "Enter / ⌘C / 双击",
-                    "无损复制选区到系统剪贴板",
-                ))
-                .child(shortcut_hint_row(
-                    "T / F3",
-                    "将选区作为置顶浮动图片贴在屏幕上",
-                ))
-                .child(shortcut_hint_row(
-                    "⌘S / Esc / 右键",
-                    "保存截图 / 取消选区或退出截图",
-                )),
+                .p(px(14.0))
+                .gap(px(8.0))
+                .children(CAPTURE_KEYS.chunks(2).map(|pair| {
+                    view()
+                        .flex_row()
+                        .gap_6()
+                        .children(pair.iter().map(|(keys, action)| key_hint(keys, action)))
+                })),
         )
 }
 
-fn smart_detect_tab(store: AppStore) -> impl IntoElement {
+fn capture_tab(store: AppStore) -> impl IntoElement {
     view()
         .gap(px(14.0))
-        .child(section_header("三层混合智能框选引擎"))
+        .child(section_header("自动识别"))
         .child(
             card()
                 .child(setting_row(
-                    "窗口边界识别 (Tier 1)",
-                    "毫秒级快照前台可见窗口层级并自动处理遮挡关系",
+                    "窗口",
                     switch_control(
-                        "窗口边界识别",
+                        "识别窗口",
                         move || store.config.with(|c| c.detect_windows),
                         move |v| store.update_config(|c| c.detect_windows = v),
                     ),
                 ))
                 .child(separator())
-                .child(setting_row(
-                    "辅助功能界面元素识别 (Tier 2)",
-                    "异步探测原生按钮、工具栏、侧边栏和卡片（不阻塞 120Hz 光标）",
+                .child(setting_row_with(
+                    "界面元素",
+                    when(
+                        move || !store.permissions.with(|p| p.accessibility),
+                        || detail_text("需要「辅助功能」权限"),
+                    ),
                     switch_control(
-                        "辅助功能界面元素识别",
+                        "识别界面元素",
                         move || store.config.with(|c| c.detect_accessibility),
                         move |v| store.update_config(|c| c.detect_accessibility = v),
                     ),
                 ))
                 .child(separator())
                 .child(setting_row(
-                    "纯 Rust 视觉边界检测 (Tier 3)",
-                    "基于积分图 O(1) 连续边检验，无需辅助功能权限即可识别图片、卡片、弹窗与画布内容",
+                    "画面区域",
                     switch_control(
-                        "视觉边界检测",
+                        "识别画面区域",
                         move || store.config.with(|c| c.detect_visual_regions),
                         move |v| store.update_config(|c| c.detect_visual_regions = v),
                     ),
                 )),
         )
-        .child(section_header("取景与精细辅助"))
         .child(
             card()
                 .child(setting_row(
-                    "像素级放大镜 (Loupe)",
-                    "悬停或拖拽边角时显示 13×9 物理像素网格、坐标与实时色值",
+                    "放大镜",
                     switch_control(
-                        "像素级放大镜",
+                        "放大镜",
                         move || store.config.with(|c| c.show_magnifier),
                         move |v| store.update_config(|c| c.show_magnifier = v),
                     ),
                 ))
                 .child(separator())
                 .child(setting_row(
-                    "双击选区快速复制",
-                    "确认选区后双击选区内部立即复制到剪贴板并结束截图",
+                    "双击选区复制",
                     switch_control(
-                        "双击选区快速复制",
+                        "双击选区复制",
                         move || store.config.with(|c| c.double_click_to_copy),
                         move |v| store.update_config(|c| c.double_click_to_copy = v),
                     ),
@@ -374,18 +312,17 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
         SelectItem::new(ImageFormat::Tiff.id(), ImageFormat::Tiff.display_name()),
     ];
     let save_mode_items = vec![
-        SelectItem::new(SaveBehavior::AskEveryTime.id(), "每次询问保存位置"),
-        SelectItem::new(SaveBehavior::QuickSave.id(), "快速保存到默认目录"),
+        SelectItem::new(SaveBehavior::AskEveryTime.id(), "每次询问位置"),
+        SelectItem::new(SaveBehavior::QuickSave.id(), "直接存到默认位置"),
     ];
 
     view()
         .gap(px(14.0))
-        .child(section_header("本地图片保存"))
+        .child(section_header("保存"))
         .child(
             card()
                 .child(setting_row(
                     "图片格式",
-                    "使用 sRGB 色彩空间，并写入 Retina DPI 信息",
                     select_field(
                         "图片格式",
                         format_items,
@@ -409,7 +346,6 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
                 .child(separator())
                 .child(setting_row(
                     "保存方式",
-                    "选择弹出原生保存对话框或一键静默落盘",
                     select_field(
                         "保存方式",
                         save_mode_items,
@@ -420,8 +356,8 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
                         },
                         move || {
                             let label = match store.config.with(|c| c.save_behavior) {
-                                SaveBehavior::AskEveryTime => "每次询问保存位置",
-                                SaveBehavior::QuickSave => "快速保存到默认目录",
+                                SaveBehavior::AskEveryTime => "每次询问位置",
+                                SaveBehavior::QuickSave => "直接存到默认位置",
                             };
                             SharedString::from(label)
                         },
@@ -435,16 +371,16 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
                     ),
                 ))
                 .child(separator())
-                .child(setting_row(
-                    "默认保存目录",
-                    move || {
+                .child(setting_row_with(
+                    "默认位置",
+                    detail_text(move || {
                         store
                             .config
                             .with(|c| c.save_directory.clone())
                             .unwrap_or_else(|| default_save_dir().to_string_lossy().into_owned())
-                    },
+                    }),
                     action_button(
-                        "更改目录…",
+                        "更改…",
                         ButtonVariant::Secondary,
                         ButtonSize::Sm,
                         None,
@@ -452,22 +388,20 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
                     ),
                 )),
         )
-        .child(section_header("置顶浮动贴图"))
+        .child(section_header("贴图"))
         .child(
             card()
                 .child(setting_row(
-                    "贴图窗口阴影",
-                    "为浮动贴图启用原生 macOS 柔和投影以区分背景层次",
+                    "阴影",
                     switch_control(
-                        "贴图窗口阴影",
+                        "贴图阴影",
                         move || store.config.with(|c| c.pin_shadow),
                         move |v| store.update_config(|c| c.pin_shadow = v),
                     ),
                 ))
                 .child(separator())
                 .child(setting_row(
-                    "双击贴图关闭",
-                    "也可按 Esc / ⌘W 或通过右键菜单关闭贴图",
+                    "双击关闭",
                     switch_control(
                         "双击贴图关闭",
                         move || store.config.with(|c| c.pin_double_click_close),
@@ -476,8 +410,7 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
                 ))
                 .child(separator())
                 .child(setting_row(
-                    "滚轮缩放贴图",
-                    "滚动缩放（25%–500%），按住 Option + 滚轮调节透明度",
+                    "滚轮缩放",
                     switch_control(
                         "滚轮缩放贴图",
                         move || store.config.with(|c| c.pin_scroll_zoom),
@@ -495,9 +428,9 @@ fn permissions_tab(store: AppStore) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .child(section_header("macOS 系统权限"))
+                .child(section_header("系统权限"))
                 .child(action_button(
-                    "刷新状态",
+                    "刷新",
                     ButtonVariant::Ghost,
                     ButtonSize::Sm,
                     Some(IconName::Refresh),
@@ -507,8 +440,7 @@ fn permissions_tab(store: AppStore) -> impl IntoElement {
         .child(
             card()
                 .child(setting_row(
-                    "屏幕录制（必需）",
-                    "用于截取屏幕画面与识别视觉边界",
+                    "屏幕录制",
                     view()
                         .flex_row()
                         .items_center()
@@ -530,7 +462,7 @@ fn permissions_tab(store: AppStore) -> impl IntoElement {
                             },
                         ))
                         .child(action_button(
-                            "前往设置",
+                            "系统设置…",
                             ButtonVariant::Secondary,
                             ButtonSize::Sm,
                             None,
@@ -543,7 +475,6 @@ fn permissions_tab(store: AppStore) -> impl IntoElement {
                 .child(separator())
                 .child(setting_row(
                     "辅助功能（可选）",
-                    "开启后可识别原生按钮、输入框等细粒度 UI 子元素；未开启时 Tier 1 + Tier 3 仍正常工作",
                     view()
                         .flex_row()
                         .items_center()
@@ -553,7 +484,7 @@ fn permissions_tab(store: AppStore) -> impl IntoElement {
                                 if store.permissions.with(|p| p.accessibility) {
                                     "已授权"
                                 } else {
-                                    "未授权（可选）"
+                                    "未授权"
                                 }
                             },
                             move || {
@@ -565,7 +496,7 @@ fn permissions_tab(store: AppStore) -> impl IntoElement {
                             },
                         ))
                         .child(action_button(
-                            "前往设置",
+                            "系统设置…",
                             ButtonVariant::Secondary,
                             ButtonSize::Sm,
                             None,
@@ -576,43 +507,20 @@ fn permissions_tab(store: AppStore) -> impl IntoElement {
                         )),
                 )),
         )
-        .child(section_header("关于 Pixpaste"))
-        .child(
-            card()
-                .p(px(14.0))
-                .gap(px(6.0))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            text("Pixpaste v0.1.0 (Phase 1)")
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || ui_tokens().foreground),
-                        )
-                        .child(status_badge("Rust + NSH Native", || BadgeTone::Accent)),
-                )
-                .child(
-                    text("采用 Rust + Native Shell (NSH) + macOS ScreenCaptureKit 构建，无 JS 虚拟机、无 WebView、零后台轮询，截图结束后不保留画面。")
-                        .text_size(px(12.0))
-                        .text_color(move || ui_tokens().muted_foreground),
-                ),
-        )
 }
 
-fn shortcut_hint_row(keys: &'static str, desc: &'static str) -> impl IntoElement {
+/// One key of [`CAPTURE_KEYS`], in half the width of the card.
+fn key_hint(keys: &'static str, action: &'static str) -> impl IntoElement {
     view()
+        .flex_1()
         .flex_row()
         .items_center()
         .justify_between()
-        .gap_3()
-        .child(kbd(keys))
+        .gap_2()
         .child(
-            text(desc)
-                .flex_1()
+            text(action)
                 .text_size(px(12.0))
-                .text_color(move || ui_tokens().muted_foreground),
+                .text_color(move || ui_tokens().foreground),
         )
+        .child(kbd(keys))
 }

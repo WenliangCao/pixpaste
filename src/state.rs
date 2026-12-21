@@ -80,7 +80,8 @@ pub struct AppStore {
     pub settings_open: Signal<bool>,
     pub permission_prompt_open: Signal<bool>,
     pub launch_at_login_enabled: Signal<bool>,
-    pub last_status: Signal<Option<SharedString>>,
+    /// What went wrong last, until the next capture or change of a setting.
+    pub last_error: Signal<Option<SharedString>>,
     pub pin_count: Signal<usize>,
     active_overlay: Signal<Option<ActiveOverlay>>,
     active_pins: Signal<Vec<ActivePin>>,
@@ -97,7 +98,7 @@ impl AppStore {
             settings_open: signal(false),
             permission_prompt_open: signal(false),
             launch_at_login_enabled: signal(false),
-            last_status: signal(None),
+            last_error: signal(None),
             pin_count: signal(0),
             active_overlay: signal(None),
             active_pins: signal(Vec::new()),
@@ -117,6 +118,7 @@ impl AppStore {
 
     /// Mutate and persist `AppConfig`. Re-registers global shortcut if changed.
     pub fn update_config(self, mutate: impl FnOnce(&mut AppConfig)) {
+        self.last_error.set(None);
         let prev_shortcut = self.config.with_untracked(|c| c.capture_shortcut.clone());
         let mut next = self.config.get_untracked();
         mutate(&mut next);
@@ -134,7 +136,7 @@ impl AppStore {
         save_config(&defaults);
         self.config.set(defaults);
         self.register_configured_shortcut();
-        self.set_status("已恢复默认设置");
+        self.last_error.set(None);
     }
 
     /// Toggle launch at login via NSH desktop API.
@@ -163,7 +165,6 @@ impl AppStore {
             {
                 let s = dir.to_string_lossy().into_owned();
                 self.update_config(|c| c.save_directory = Some(s));
-                self.set_status("已更新默认保存目录");
             }
         });
     }
@@ -201,6 +202,7 @@ impl AppStore {
             return;
         }
 
+        self.last_error.set(None);
         let perms = platform::check_permissions();
         self.permissions.set(perms);
         if !perms.screen_recording {
@@ -213,7 +215,7 @@ impl AppStore {
             Ok(session) => self.open_overlay(session, platform::pointer_position()),
             Err(err) => {
                 log::error!("Capture failed: {err}");
-                self.set_status(format!("截图失败: {err}"));
+                self.report_error(format!("截图失败: {err}"));
             }
         }
     }
@@ -302,12 +304,9 @@ impl AppStore {
     /// Copy, pin or save `rect` of `display` and end the capture.
     pub fn finish_capture(self, display: &CapturedDisplay, rect: Rect2f, action: CaptureAction) {
         let done = match action {
-            CaptureAction::Copy => display.crop(rect).and_then(|image| {
-                copy_image(&image, display.info.scale_factor)?;
-                let (w, h) = (image.width(), image.height());
-                self.set_status(format!("已复制 {w} × {h} 到剪贴板"));
-                Ok(())
-            }),
+            CaptureAction::Copy => display
+                .crop(rect)
+                .and_then(|image| copy_image(&image, display.info.scale_factor)),
             CaptureAction::Pin => display.pin(rect).map(|pin| self.open_pin_window(pin)),
             CaptureAction::Save => display
                 .crop(rect)
@@ -321,7 +320,7 @@ impl AppStore {
                 CaptureAction::Pin => "贴图",
                 CaptureAction::Save => "保存",
             };
-            self.set_status(format!("{what}失败: {e}"));
+            self.report_error(format!("{what}失败: {e}"));
         }
     }
 
@@ -339,9 +338,8 @@ impl AppStore {
 
         if cfg.save_behavior == SaveBehavior::QuickSave {
             let target = dir.join(&file_name);
-            match image.save(&target, cfg.image_format, scale_factor, cfg.jpeg_quality) {
-                Ok(_) => self.set_status(format!("已保存 {}", target.display())),
-                Err(e) => self.set_status(format!("保存失败: {e}")),
+            if let Err(e) = image.save(&target, cfg.image_format, scale_factor, cfg.jpeg_quality) {
+                self.report_error(format!("保存失败: {e}"));
             }
             return;
         }
@@ -357,13 +355,14 @@ impl AppStore {
                 .filter(FileFilter::new(filter_name, [ext]));
             match pick_save_path(dialog).await {
                 Ok(Some(path)) => {
-                    match image.save(&path, cfg.image_format, scale_factor, cfg.jpeg_quality) {
-                        Ok(_) => self.set_status(format!("已保存 {}", path.display())),
-                        Err(e) => self.set_status(format!("保存失败: {e}")),
+                    if let Err(e) =
+                        image.save(&path, cfg.image_format, scale_factor, cfg.jpeg_quality)
+                    {
+                        self.report_error(format!("保存失败: {e}"));
                     }
                 }
                 Ok(None) => {}
-                Err(e) => self.set_status(format!("打开保存对话框失败: {e}")),
+                Err(e) => self.report_error(format!("打开保存对话框失败: {e}")),
             }
         });
     }
@@ -451,8 +450,8 @@ impl AppStore {
     /// Copy an active pin's image back to the clipboard.
     pub fn copy_pin(self, pin: &PinImageData) {
         match copy_image(&pin.image, pin.scale_factor) {
-            Ok(()) => self.set_status("已复制贴图到剪贴板"),
-            Err(e) => self.set_status(format!("复制贴图失败: {e}")),
+            Ok(()) => {}
+            Err(e) => self.report_error(format!("复制贴图失败: {e}")),
         }
     }
 
@@ -461,8 +460,8 @@ impl AppStore {
         self.save_cropped_image(pin.image.clone(), pin.scale_factor);
     }
 
-    pub fn set_status(self, msg: impl Into<SharedString>) {
-        self.last_status.set(Some(msg.into()));
+    pub fn report_error(self, msg: impl Into<SharedString>) {
+        self.last_error.set(Some(msg.into()));
     }
 }
 

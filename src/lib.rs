@@ -52,7 +52,7 @@ pub fn App() -> impl IntoElement {
         let pins = store.pin_count.get();
 
         let mut items = vec![
-            MenuItem::new(format!("截屏  ({shortcut_label})")).on_select(move || {
+            MenuItem::new(format!("截图  ({shortcut_label})")).on_select(move || {
                 store.start_capture();
             }),
             MenuItem::separator(),
@@ -76,7 +76,7 @@ pub fn App() -> impl IntoElement {
         set_tray(
             tray()
                 .icon(tray_icon_uri.clone())
-                .tooltip("Pixpaste — 点击或按快捷键开始截屏")
+                .tooltip("Pixpaste")
                 .menu(items),
         );
     });
@@ -108,7 +108,7 @@ pub fn App() -> impl IntoElement {
                     .id("permission-prompt")
                     .kind(WindowKind::Dialog)
                     .title("屏幕录制权限")
-                    .default_size(size(px(460.0), px(250.0)))
+                    .default_size(size(px(460.0), px(150.0)))
                     .default_position(WindowPosition::Center)
                     .attributes(perm_attrs)
                     .on_open_change(move |e| {
@@ -126,7 +126,7 @@ pub fn App() -> impl IntoElement {
         .id("settings")
         .kind(WindowKind::Normal)
         .title("Pixpaste 偏好设置")
-        .default_size(size(px(620.0), px(580.0)))
+        .default_size(size(px(560.0), px(504.0)))
         .default_position(WindowPosition::Center)
         .attributes(settings_attrs)
         .open(store.settings_open)
@@ -145,7 +145,7 @@ pub fn SettingsPreview() -> impl IntoElement {
         .id("settings-preview")
         .kind(WindowKind::Normal)
         .title("Pixpaste 偏好设置")
-        .default_size(size(px(620.0), px(580.0)))
+        .default_size(size(px(560.0), px(504.0)))
         .default_position(WindowPosition::Center)
         .attributes(attrs)
         .content(move || screens::settings::settings_view(store))

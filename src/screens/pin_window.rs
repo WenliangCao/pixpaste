@@ -87,7 +87,7 @@ pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement 
                 .shortcut("mod+s")
                 .on_select(move || store.save_pin(&saved)),
             MenuItem::separator(),
-            MenuItem::new("重置大小 (100%)").on_select(move || zoom(&PinView::reset_zoom)),
+            MenuItem::new("实际大小").on_select(move || zoom(&PinView::reset_zoom)),
             opacity("不透明度 100%", 1.0),
             opacity("不透明度 75%", 0.75),
             opacity("不透明度 50%", 0.5),

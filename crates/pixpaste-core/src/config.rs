@@ -44,9 +44,9 @@ impl ImageFormat {
 
     pub const fn display_name(self) -> &'static str {
         match self {
-            Self::Png => "PNG (无损)",
-            Self::Jpeg => "JPEG (高质量)",
-            Self::Tiff => "TIFF (无损)",
+            Self::Png => "PNG",
+            Self::Jpeg => "JPEG",
+            Self::Tiff => "TIFF",
         }
     }
 }
@@ -149,8 +149,8 @@ impl AppConfig {
 
 /// Curated, ergonomic macOS global shortcut presets.
 pub const SHORTCUT_PRESETS: &[(&str, &str)] = &[
-    ("f1", "F1 (Snipaste 默认)"),
-    ("alt+a", "⌥A (Option + A)"),
+    ("f1", "F1"),
+    ("alt+a", "⌥A"),
     ("mod+shift+1", "⌘⇧1"),
     ("mod+shift+a", "⌘⇧A"),
     ("ctrl+shift+a", "⌃⇧A"),

@@ -28,10 +28,19 @@ pub fn separator() -> impl IntoElement {
     view().h(px(1.0)).w_full().bg(move || ui_tokens().border)
 }
 
-/// Standard two-column preference row: left title + helper text, right control slot.
+/// A preference row: its name on the left, its control on the right.
 pub fn setting_row(
     title: impl IntoReactive<SharedString>,
-    description: impl IntoReactive<SharedString>,
+    control: impl IntoElement,
+) -> impl IntoElement {
+    setting_row_with(title, view(), control)
+}
+
+/// A preference row with a line under its name. The line is for a value or a prerequisite
+/// the user must know, never for what the setting does.
+pub fn setting_row_with(
+    title: impl IntoReactive<SharedString>,
+    detail: impl IntoElement,
     control: impl IntoElement,
 ) -> impl IntoElement {
     view()
@@ -44,20 +53,23 @@ pub fn setting_row(
         .child(
             view()
                 .flex_1()
-                .gap(px(2.0))
                 .child(
                     text(title)
                         .text_size(px(13.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || ui_tokens().foreground),
                 )
-                .child(
-                    text(description)
-                        .text_size(px(11.5))
-                        .text_color(move || ui_tokens().muted_foreground),
-                ),
+                .child(detail),
         )
         .child(control)
+}
+
+/// The line under the name of a [`setting_row_with`].
+pub fn detail_text(content: impl IntoReactive<SharedString>) -> impl IntoElement {
+    text(content)
+        .mt(px(2.0))
+        .text_size(px(11.5))
+        .text_color(move || ui_tokens().muted_foreground)
 }
 
 /// Floating glass container for the Capture Action Toolbar.

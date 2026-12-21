@@ -5,10 +5,7 @@ use nsh_core::prelude::*;
 
 use crate::platform;
 use crate::state::AppStore;
-use crate::ui::{
-    BadgeTone, ButtonSize, ButtonVariant, IconName, IconSize, action_button, card, icon,
-    status_badge, ui_tokens,
-};
+use crate::ui::{ButtonSize, ButtonVariant, IconName, IconSize, action_button, icon, ui_tokens};
 
 pub fn permission_prompt_view(store: AppStore) -> impl IntoElement {
     view()
@@ -41,48 +38,10 @@ pub fn permission_prompt_view(store: AppStore) -> impl IntoElement {
                                 .text_color(move || ui_tokens().foreground),
                         )
                         .child(
-                            text("macOS 要求授权后才能捕获屏幕像素并识别其他应用的窗口。")
+                            text("在「系统设置 → 隐私与安全性 → 录屏与系统录音」中打开 Pixpaste。")
                                 .text_size(px(12.0))
                                 .text_color(move || ui_tokens().muted_foreground),
                         ),
-                ),
-        )
-        .child(
-            card()
-                .p(px(14.0))
-                .gap(px(10.0))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            text("当前状态")
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(move || ui_tokens().foreground),
-                        )
-                        .child(status_badge(
-                            move || {
-                                if store.permissions.with(|p| p.screen_recording) {
-                                    "已授权"
-                                } else {
-                                    "未授权"
-                                }
-                            },
-                            move || {
-                                if store.permissions.with(|p| p.screen_recording) {
-                                    BadgeTone::Success
-                                } else {
-                                    BadgeTone::Warning
-                                }
-                            },
-                        )),
-                )
-                .child(
-                    text("在「系统设置 → 隐私与安全性 → 录屏与系统录音」中启用 Pixpaste，完成后点击重新检测即可。")
-                        .text_size(px(12.0))
-                        .text_color(move || ui_tokens().muted_foreground),
                 ),
         )
         .child(

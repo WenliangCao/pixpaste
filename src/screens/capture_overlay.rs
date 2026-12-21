@@ -333,12 +333,9 @@ fn copy_color(
         let color = color.format(format.get_untracked());
         let copied = set_clipboard_text(color.clone());
         spawn(async move {
-            store.set_status(match copied.await {
-                ClipboardWrite::Failed => format!("复制色值 {color} 失败"),
-                ClipboardWrite::Written | ClipboardWrite::Requested => {
-                    format!("已复制色值 {color}")
-                }
-            });
+            if let ClipboardWrite::Failed = copied.await {
+                store.report_error(format!("复制色值 {color} 失败"));
+            }
         });
     }
 }
@@ -471,7 +468,7 @@ fn magnifier(
         let grid = Rc::clone(&grid);
         move || {
             let g = grid();
-            format!("{}, {}  ·  C 复制色值", g.center_x, g.center_y)
+            format!("{}, {}", g.center_x, g.center_y)
         }
     };
 
@@ -620,7 +617,7 @@ fn toolbar(
         ))
         .child(icon_button(
             IconName::Close,
-            "取消截图",
+            "取消",
             ButtonVariant::Ghost,
             move || store.cancel_capture(),
         ))

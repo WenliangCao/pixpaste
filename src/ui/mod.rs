@@ -17,6 +17,8 @@ pub use button::{ButtonSize, ButtonVariant, action_button, icon_button, toolbar_
 pub use icon::{IconName, IconSize, icon};
 pub use keys::{focus_with_window, key_code};
 pub use select::select_field;
-pub use surface::{card, floating_toolbar, section_header, separator, setting_row};
+pub use surface::{
+    card, detail_text, floating_toolbar, section_header, separator, setting_row, setting_row_with,
+};
 pub use switch::switch_control;
 pub use tokens::{Motion, UiTokens, ui_tokens};

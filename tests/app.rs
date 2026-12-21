@@ -19,48 +19,45 @@ fn settings_tabs_selects_switches_and_reset_work_end_to_end() {
     .expect("headless SettingsPreview should start");
 
     // 1. Default General & Shortcuts tab renders cleanly.
-    app.wait_for("Pixpaste 偏好设置").unwrap();
-    app.wait_for("触发截图快捷键").unwrap();
-    app.wait_for("F1 (Snipaste 默认)").unwrap();
+    app.wait_for("登录时启动").unwrap();
+    app.wait_for("F1").unwrap();
 
     // 2. Open the Global Shortcut Select and choose Option+A.
     app.press("label:截图快捷键").unwrap();
-    app.wait_for("⌥A (Option + A)").unwrap();
-    app.press("⌥A (Option + A)").unwrap();
-    app.wait_for("已更新快捷键为 alt+a").unwrap();
+    app.wait_for("⌥A").unwrap();
+    app.press("⌥A").unwrap();
+    app.wait_for_gone("F2", Duration::from_secs(2)).unwrap();
 
     // 3. Switch to Smart Detection tab and toggle switches.
-    app.press("智能识别").unwrap();
-    app.wait_for("三层混合智能框选引擎").unwrap();
-    app.wait_for("纯 Rust 视觉边界检测 (Tier 3)").unwrap();
-    app.press("label:视觉边界检测").unwrap();
-    app.press("label:像素级放大镜").unwrap();
+    app.press("截图").unwrap();
+    app.wait_for("自动识别").unwrap();
+    app.wait_for("画面区域").unwrap();
+    app.press("label:识别画面区域").unwrap();
+    app.press("label:放大镜").unwrap();
 
     // 4. Switch to Save & Pin tab, test both Select popups and Pin switches.
     app.press("保存与贴图").unwrap();
-    app.wait_for("本地图片保存").unwrap();
+    app.wait_for("默认位置").unwrap();
     app.press("label:图片格式").unwrap();
-    app.wait_for("TIFF (无损)").unwrap();
-    app.press("TIFF (无损)").unwrap();
+    app.wait_for("TIFF").unwrap();
+    app.press("TIFF").unwrap();
 
     app.press("label:保存方式").unwrap();
-    app.wait_for("快速保存到默认目录").unwrap();
-    app.press("快速保存到默认目录").unwrap();
+    app.wait_for("直接存到默认位置").unwrap();
+    app.press("直接存到默认位置").unwrap();
 
-    app.press("label:贴图窗口阴影").unwrap();
+    app.press("label:贴图阴影").unwrap();
     app.press("label:双击贴图关闭").unwrap();
     app.press("label:滚轮缩放贴图").unwrap();
 
     // 5. Switch to Permissions & About tab.
-    app.press("权限与关于").unwrap();
-    app.wait_for("macOS 系统权限").unwrap();
-    app.wait_for("Pixpaste v0.1.0 (Phase 1)").unwrap();
+    app.press("权限").unwrap();
+    app.wait_for("屏幕录制").unwrap();
 
     // 6. Reset defaults restores F1 and updates status footer.
     app.press("恢复默认").unwrap();
-    app.wait_for("已恢复默认设置").unwrap();
-    app.press("通用与快捷键").unwrap();
-    app.wait_for("F1 (Snipaste 默认)").unwrap();
+    app.press("通用").unwrap();
+    app.wait_for("F1").unwrap();
 }
 
 /// Starts `C` in a desktop window, where the app can open more windows. As Linux: the
@@ -79,7 +76,7 @@ where
 
 const PIN_WINDOW: &str = "pixpaste-pin-1";
 
-/// One 300 x 200 pt pin at (500, 300), and what the store last reported.
+/// One 300 x 200 pt pin at (500, 300), and the last error of the store.
 #[component]
 fn PinPreview() -> impl IntoElement {
     let store = AppStore::new();
@@ -91,9 +88,9 @@ fn PinPreview() -> impl IntoElement {
     });
     view().child(text(move || {
         format!(
-            "{} pins, {}",
+            "{} pins, error: {:?}",
             store.pin_count.get(),
-            store.last_status.get().unwrap_or_default()
+            store.last_error.get()
         )
     }))
 }
@@ -107,7 +104,7 @@ fn window_frame(app: &mut Headless, id: &str) -> (f32, f32, f32, f32) {
 fn a_pin_zooms_around_its_center_copies_and_closes() {
     let mut app = start_desktop::<PinPreview>();
     app.wait_for("label:贴图").unwrap();
-    app.wait_for("1 pins, ").unwrap();
+    app.wait_for("1 pins, error: None").unwrap();
     assert_eq!(
         window_frame(&mut app, PIN_WINDOW),
         (500.0, 300.0, 300.0, 200.0)
@@ -127,13 +124,13 @@ fn a_pin_zooms_around_its_center_copies_and_closes() {
     );
 
     app.press_key("meta+c").unwrap();
-    app.wait_for("1 pins, 已复制贴图到剪贴板").unwrap();
+    app.wait_for("1 pins, error: None").unwrap();
 
     app.right_click("label:贴图").unwrap();
     app.choose_menu_item("关闭贴图").unwrap();
     app.wait_for_gone("label:贴图", Duration::from_secs(2))
         .unwrap();
-    app.wait_for("0 pins, 已复制贴图到剪贴板").unwrap();
+    app.wait_for("0 pins, error: None").unwrap();
 }
 
 const OVERLAY: &str = "label:截图选区";
@@ -167,24 +164,22 @@ fn OverlayPreview() -> impl IntoElement {
     };
     let session = CaptureSession::new(vec![display], vec![window], Default::default());
     store.open_overlay(session, Some(Point2f::new(100.0, 80.0)));
-    view().child(text(move || {
-        format!("status {}", store.last_status.get().unwrap_or_default())
-    }))
+    view().child(text(move || format!("error: {:?}", store.last_error.get())))
 }
 
 #[test]
 fn a_capture_picks_the_window_under_the_pointer_and_copies_it() {
     let mut app = start_desktop::<OverlayPreview>();
-    app.wait_for("窗口 · 440 × 280  [Tab 1/2]").unwrap();
+    app.wait_for("窗口 · 440 × 280  1/2").unwrap();
     app.wait_for("#0B84FF").unwrap();
-    app.wait_for("200, 160  ·  C 复制色值").unwrap();
+    app.wait_for("200, 160").unwrap();
 
     // Tab goes out to the display and back.
     app.press_key("tab").unwrap();
-    app.wait_for("屏幕 · 800 × 600  [Tab 2/2]").unwrap();
+    app.wait_for("屏幕 · 800 × 600  2/2").unwrap();
     app.press_key("tab").unwrap();
     app.press_key("c").unwrap();
-    app.wait_for("status 已复制色值 #0B84FF").unwrap();
+    app.wait_for("text:error: None").unwrap();
     assert_eq!(app.screen().clipboard(), Some("#0B84FF"));
 
     // A click takes the window; the arrows move it, and with Shift resize it.
@@ -196,8 +191,8 @@ fn a_capture_picks_the_window_under_the_pointer_and_copies_it() {
     app.wait_for("442 × 280").unwrap();
 
     app.press("复制").unwrap();
-    app.wait_for("status 已复制 442 × 280 到剪贴板").unwrap();
     app.wait_for_gone(OVERLAY, Duration::from_secs(2)).unwrap();
+    app.wait_for("text:error: None").unwrap();
 }
 
 #[test]

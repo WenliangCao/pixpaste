@@ -116,7 +116,7 @@ impl OverlayState {
             .label();
         Some(match self.candidates.len() {
             0 | 1 => format!("{source} · {size}"),
-            count => format!("{source} · {size}  [Tab {}/{count}]", self.chosen + 1),
+            count => format!("{source} · {size}  {}/{count}", self.chosen + 1),
         })
     }
 
@@ -169,7 +169,7 @@ mod tests {
         refresh(&mut overlay);
         assert_eq!(overlay.selection.active_rect(), Some(frame));
         let label = overlay.size_label().unwrap();
-        assert!(label.contains("200 × 120  [Tab 1/2]"), "{label}");
+        assert!(label.contains("200 × 120  1/2"), "{label}");
 
         // The choice survives a move inside it, and wraps around.
         overlay.cycle_candidate(1);
