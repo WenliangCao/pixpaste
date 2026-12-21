@@ -1,141 +1,134 @@
-//! Fast on-screen window enumeration via `CGWindowListCopyWindowInfo` (< 1 ms).
+//! On-screen window enumeration, front to back, through safe wrappers.
+//!
+//! ScreenCaptureKit describes every window in one call but lists them in no particular
+//! order, so the stacking order comes from the window server's own list (`xcap`).
 
-use std::ffi::c_void;
+use std::collections::HashMap;
 
-use objc2_core_foundation::{
-    CFArray, CFDictionary, CFNumber, CFNumberType, CFRetained, CFString, CGRect,
-};
-use objc2_core_graphics::{
-    CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowAlpha,
-    kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName,
-    kCGWindowOwnerPID,
-};
 use pixpaste_core::detect::WindowCandidate;
 use pixpaste_core::geometry::Rect2f;
-
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGRectMakeWithDictionaryRepresentation(dict: *const CFDictionary, rect: *mut CGRect)
-    -> bool;
-}
+use screencapturekit::shareable_content::{ContentSnapshot, SCShareableContent};
 
 /// Snapshot all visible on-screen windows front-to-back in global top-left logical coordinates,
 /// excluding Pixpaste's own process and non-visible helper windows.
 pub fn enumerate_visible_windows() -> Vec<WindowCandidate> {
-    let my_pid = std::process::id() as i32;
-    let options =
-        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
-    let Some(list): Option<CFRetained<CFArray>> =
-        CGWindowListCopyWindowInfo(options, kCGNullWindowID)
-    else {
-        return Vec::new();
-    };
-
-    let count = list.count();
-    let mut windows = Vec::with_capacity(count as usize);
-
-    for i in 0..count {
-        let ptr = unsafe { list.value_at_index(i) };
-        if ptr.is_null() {
-            continue;
+    let snapshot = SCShareableContent::create()
+        .with_on_screen_windows_only(true)
+        .with_exclude_desktop_windows(true)
+        .get()
+        .map(|content| content.snapshot());
+    match snapshot {
+        Ok(Some(snapshot)) => candidates(&snapshot, &stacking_order(), std::process::id() as i32),
+        Ok(None) => Vec::new(),
+        Err(e) => {
+            log::warn!("Window list unavailable: {e}");
+            Vec::new()
         }
-        let dict: &CFDictionary = unsafe { &*ptr.cast::<CFDictionary>() };
+    }
+}
 
-        let owner_pid = get_i32(dict, unsafe { kCGWindowOwnerPID }).unwrap_or(0);
-        if owner_pid == my_pid {
-            continue;
+/// Window ids from the frontmost to the backmost.
+pub fn stacking_order() -> Vec<u32> {
+    match xcap::Window::all() {
+        Ok(windows) => windows.iter().filter_map(|w| w.id().ok()).collect(),
+        Err(e) => {
+            log::warn!("Window stacking order unavailable: {e}");
+            Vec::new()
         }
+    }
+}
 
-        let layer = get_i32(dict, unsafe { kCGWindowLayer }).unwrap_or(0);
-        // Skip desktop wallpaper (< 0) and screen-saver / cursor overlays (>= 1000).
-        if !(0..1000).contains(&layer) {
-            continue;
+/// The windows of `snapshot` worth selecting, sorted by `order`. A window `order` does not
+/// name (it closed or opened between the two queries) is left out.
+pub fn candidates(snapshot: &ContentSnapshot, order: &[u32], own_pid: i32) -> Vec<WindowCandidate> {
+    let by_id: HashMap<u32, _> = snapshot.windows.iter().map(|w| (w.window_id, w)).collect();
+
+    order
+        .iter()
+        .filter_map(|id| by_id.get(id))
+        .filter_map(|w| {
+            let owner = w
+                .owning_app_index
+                .and_then(|i| snapshot.applications.get(i))?;
+            // Skip desktop wallpaper (< 0) and screen-saver / cursor overlays (>= 1000).
+            if owner.process_id == own_pid || !(0..1000).contains(&w.window_layer) {
+                return None;
+            }
+            let bounds = Rect2f::new(
+                w.frame.origin.x,
+                w.frame.origin.y,
+                w.frame.size.width,
+                w.frame.size.height,
+            );
+            // System surfaces such as menu bar backdrops belong to the window server.
+            if bounds.width < 12.0
+                || bounds.height < 12.0
+                || owner.application_name == "Window Server"
+            {
+                return None;
+            }
+            Some(WindowCandidate {
+                id: w.window_id,
+                owner_pid: owner.process_id,
+                owner_name: owner.application_name.clone(),
+                title: w.title.clone().unwrap_or_default(),
+                bounds,
+                layer: w.window_layer,
+                alpha: 1.0,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use screencapturekit::cg::CGRect;
+    use screencapturekit::shareable_content::{ApplicationSnapshot, WindowSnapshot};
+
+    fn window(id: u32, layer: i32, app: usize, side: f64) -> WindowSnapshot {
+        WindowSnapshot {
+            window_id: id,
+            window_layer: layer,
+            is_on_screen: true,
+            is_active: false,
+            frame: CGRect::new(10.0, 20.0, side, side),
+            title: None,
+            owning_app_index: Some(app),
         }
-
-        let alpha = get_f64(dict, unsafe { kCGWindowAlpha }).unwrap_or(1.0);
-        if alpha <= 0.05 {
-            continue;
-        }
-
-        let Some(bounds) = get_rect(dict, unsafe { kCGWindowBounds }) else {
-            continue;
-        };
-        if bounds.width < 12.0 || bounds.height < 12.0 {
-            continue;
-        }
-
-        let owner_name = get_string(dict, unsafe { kCGWindowOwnerName }).unwrap_or_default();
-        // Exclude system Window Server helper surfaces like Menu Bar backdrops if zero-title & huge.
-        if owner_name == "Window Server" {
-            continue;
-        }
-        let title = get_string(dict, unsafe { kCGWindowName }).unwrap_or_default();
-        let id = get_i32(dict, unsafe { kCGWindowNumber }).unwrap_or(0) as u32;
-
-        windows.push(WindowCandidate {
-            id,
-            owner_pid,
-            owner_name,
-            title,
-            bounds,
-            layer,
-            alpha,
-        });
     }
 
-    windows
-}
+    fn app(pid: i32, name: &str) -> ApplicationSnapshot {
+        ApplicationSnapshot {
+            process_id: pid,
+            bundle_identifier: String::new(),
+            application_name: name.to_owned(),
+        }
+    }
 
-fn get_value(dict: &CFDictionary, key: &CFString) -> Option<*const c_void> {
-    let v = unsafe { dict.value(std::ptr::from_ref(key).cast::<c_void>()) };
-    if v.is_null() { None } else { Some(v) }
-}
-
-fn get_i32(dict: &CFDictionary, key: &CFString) -> Option<i32> {
-    let ptr = get_value(dict, key)?;
-    let num: &CFNumber = unsafe { &*ptr.cast::<CFNumber>() };
-    let mut out = 0i32;
-    let ok = unsafe {
-        num.value(
-            CFNumberType::SInt32Type,
-            std::ptr::from_mut(&mut out).cast(),
-        )
-    };
-    ok.then_some(out)
-}
-
-fn get_f64(dict: &CFDictionary, key: &CFString) -> Option<f64> {
-    let ptr = get_value(dict, key)?;
-    let num: &CFNumber = unsafe { &*ptr.cast::<CFNumber>() };
-    let mut out = 0.0f64;
-    let ok = unsafe {
-        num.value(
-            CFNumberType::Float64Type,
-            std::ptr::from_mut(&mut out).cast(),
-        )
-    };
-    ok.then_some(out)
-}
-
-fn get_string(dict: &CFDictionary, key: &CFString) -> Option<String> {
-    let ptr = get_value(dict, key)?;
-    let cf_str: &CFString = unsafe { &*ptr.cast::<CFString>() };
-    Some(cf_str.to_string())
-}
-
-fn get_rect(dict: &CFDictionary, key: &CFString) -> Option<Rect2f> {
-    let ptr = get_value(dict, key)?;
-    let mut rect = CGRect::ZERO;
-    let ok =
-        unsafe { CGRectMakeWithDictionaryRepresentation(ptr.cast::<CFDictionary>(), &mut rect) };
-    if ok {
-        Some(Rect2f::new(
-            rect.origin.x,
-            rect.origin.y,
-            rect.size.width,
-            rect.size.height,
-        ))
-    } else {
-        None
+    #[test]
+    fn follows_stacking_order_and_drops_unselectable_windows() {
+        let snapshot = ContentSnapshot {
+            applications: vec![
+                app(7, "Notes"),
+                app(42, "Pixpaste"),
+                app(1, "Window Server"),
+            ],
+            windows: vec![
+                window(1, 0, 0, 300.0),
+                window(2, 0, 0, 300.0),
+                window(3, 0, 1, 300.0),    // own process
+                window(4, 2000, 0, 300.0), // cursor overlay
+                window(5, 0, 0, 4.0),      // too small
+                window(6, 24, 2, 300.0),   // window server
+                window(7, 0, 0, 300.0),    // not in the stacking order
+            ],
+            ..Default::default()
+        };
+        let ids: Vec<u32> = candidates(&snapshot, &[6, 4, 3, 2, 5, 1], 42)
+            .iter()
+            .map(|w| w.id)
+            .collect();
+        assert_eq!(ids, [2, 1]);
     }
 }
