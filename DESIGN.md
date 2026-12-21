@@ -18,13 +18,13 @@ All presentation code consumes semantic tokens via `nsh_base::theme()` and `crat
 | `card` | `#FFFFFF` | `#262629` | Grouped preference cards & elevated containers |
 | `popover` | `#FFFFFF` (0.88α over glass) | `#2A2A2E` (0.84α over glass) | Floating capture action toolbar, selects, tooltips |
 | `foreground` | `#1D1D1F` | `#F5F5F7` | Primary labels & headings |
-| `muted_foreground` | `#6E6E73` | `#98989D` | Secondary descriptions, key hints, metadata |
+| `muted_foreground` | `#6E6E73` | `#98989D` | Section headings, paths, version |
 | `primary` | `#007AFF` | `#0A84FF` | Primary actions (Copy), active tab indicator, selection accent |
 | `primary_foreground` | `#FFFFFF` | `#FFFFFF` | Label/icon on primary fill |
 | `secondary` | `#E8E8ED` | `#34343A` | Secondary button fill, kbd pill background |
 | `border` | `#D8D8DF` | `#3A3A40` | 1pt card & control hairlines |
 | `destructive` | `#D70015` | `#FF453A` | Destructive / cancel emphasis |
-| `success` | `#1E8E3E` | `#30D158` | Granted permission pill, copy/save confirmation |
+| `success` | `#1E8E3E` | `#30D158` | Granted permission pill |
 | `warning` | `#B26A00` | `#FFD60A` | Missing optional permission (Accessibility) |
 
 The capture overlay and pins lie over arbitrary pictures, so their tokens are the same in light and dark:
@@ -42,7 +42,7 @@ The capture overlay and pins lie over arbitrary pictures, so their tokens are th
 - **Typography**: System UI sans (`SF Pro` on macOS) for controls; system monospace (`SF Mono`, tabular numerals) for `W × H`, `X, Y`, `#RRGGBB`, and shortcut pills.
   - Window section title: `13pt` SemiBold
   - Setting label / primary control: `13pt` Medium
-  - Description / helper text: `11.5pt` Regular (`muted_foreground`)
+  - Value or prerequisite under a setting: `11.5pt` Regular (`muted_foreground`). Settings have a name and a control, never a description
   - Toolbar button label / HUD badge: `12pt` Medium
   - Keycap / shortcut badge: `11pt` Monospace Medium
 - **Spacing**: 4pt base grid (`4 / 8 / 12 / 16 / 20 / 24pt`). Desktop preference rows: `12pt` horizontal padding, `10pt` vertical padding, `32pt` compact control height.
@@ -66,7 +66,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 - `switch`: Styled `Switch` wrapping `nsh_base::switch()` with fully styled track & thumb parts.
 - `select`: Styled `Select` wrapping `nsh_base::select()` with styled trigger, glass/popover popup, and focus/selected item states.
 - `badge`: `StatusBadge` (`Success`, `Warning`, `Neutral`, `Accent`) and `Kbd` shortcut keycap.
-- `surface`: `Card`, `SectionHeader`, `SettingRow`, `Separator`, `FloatingToolbarSurface`.
+- `surface`: `Card`, `SectionHeader`, `SettingRow` (optionally with a line for a value or prerequisite), `Separator`, `FloatingToolbarSurface`.
 - `keys`: Physical key codes and focusing a view together with its window.
 
 ## 6. Motion Tokens
