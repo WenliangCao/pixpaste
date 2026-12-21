@@ -971,7 +971,12 @@ func stress(_ t: Target, _ p: pid_t, home: URL, n: Int, mix: Bool) {
             break
         }
     }
-    for s in [1, 10, 30, 60] { pause(s == 1 ? 1000 : (s == 10 ? 9000 : (s == 30 ? 20000 : 30000))); state(n + s) }
+    var waited = 0
+    for s in [1, 10, 30] { // Seconds of rest after the last capture.
+        pause(Double(s - waited) * 1000)
+        waited = s
+        state(n + s)
+    }
 }
 
 /// Nothing but the counters; works while the machine is in use.

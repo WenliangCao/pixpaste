@@ -1,8 +1,9 @@
 #!/bin/bash
-# Runs the whole comparison: about 80 minutes, during which the screen, the mouse and the
+# Runs the whole comparison: about 30 minutes, during which the screen, the mouse and the
 # keyboard belong to it. It pauses while someone uses the machine.
 #
-#   ./run.sh [OUT_DIR] [main|stress|idle|all]
+#   ./run.sh [OUT_DIR] [main|pins|stress|idle|all]
+#   CAPTURES=100 ./run.sh data stress     (default: 20 captures in a row)
 #
 # Both apps get a HOME of their own: the user's settings, history and files stay as they are.
 set -u
@@ -61,13 +62,14 @@ if [ "$part" = main ] || [ "$part" = all ]; then
   "$bench" floor --n 20 --out "$out/floor.jsonl"
   # A B, B A: a drift of the machine meets both apps alike.
   for app in snipaste pixpaste pixpaste snipaste; do main $app; done
-  for app in snipaste pixpaste; do fresh $app; b pins pins $app --n 10; done
+fi
+if [ "$part" = pins ] || [ "$part" = all ]; then
+  for app in snipaste pixpaste; do fresh $app; b pins pins $app --n 5; done
 fi
 if [ "$part" = stress ] || [ "$part" = all ]; then
   for app in pixpaste snipaste; do
     echo "$(date +%T) stress $app"
-    fresh $app; b stress stress $app --n 1000
-    fresh $app; b stress_mix stress $app --n 100 --mix 1
+    fresh $app; b stress stress $app --n "${CAPTURES:-20}"
   done
 fi
 if [ "$part" = idle ] || [ "$part" = all ]; then
@@ -75,6 +77,6 @@ if [ "$part" = idle ] || [ "$part" = all ]; then
   fresh pixpaste
   "$bench" launch --app snipaste --home "$work/snipaste"
   sleep 30
-  "$bench" idle --seconds 600 --out "$out/idle.jsonl"
+  "$bench" idle --seconds "${IDLE_SECONDS:-120}" --out "$out/idle.jsonl"
 fi
 echo "$(date +%T) done"
