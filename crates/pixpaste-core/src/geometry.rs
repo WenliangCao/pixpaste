@@ -250,8 +250,12 @@ impl DisplayInfo {
         }
         let sx = self.pixel_width as f64 / self.bounds.width.max(1.0);
         let sy = self.pixel_height as f64 / self.bounds.height.max(1.0);
-        let px = (local.x * sx).floor().clamp(0.0, (self.pixel_width - 1) as f64) as u32;
-        let py = (local.y * sy).floor().clamp(0.0, (self.pixel_height - 1) as f64) as u32;
+        let px = (local.x * sx)
+            .floor()
+            .clamp(0.0, (self.pixel_width - 1) as f64) as u32;
+        let py = (local.y * sy)
+            .floor()
+            .clamp(0.0, (self.pixel_height - 1) as f64) as u32;
         (px, py)
     }
 
@@ -279,8 +283,12 @@ impl DisplayInfo {
             .round()
             .clamp(0.0, self.pixel_height as f64) as u32;
 
-        let w = x1.saturating_sub(x0).max(if x0 < self.pixel_width { 1 } else { 0 });
-        let h = y1.saturating_sub(y0).max(if y0 < self.pixel_height { 1 } else { 0 });
+        let w = x1
+            .saturating_sub(x0)
+            .max(if x0 < self.pixel_width { 1 } else { 0 });
+        let h = y1
+            .saturating_sub(y0)
+            .max(if y0 < self.pixel_height { 1 } else { 0 });
         PixelRect::new(
             x0.min(self.pixel_width.saturating_sub(w)),
             y0.min(self.pixel_height.saturating_sub(h)),
@@ -327,8 +335,11 @@ pub fn place_toolbar(selection: Rect2f, toolbar_size: Size2f, display_bounds: Re
     } else if above_y >= display_bounds.top() + MARGIN {
         above_y
     } else {
-        (selection.bottom() - toolbar_size.height - MARGIN)
-            .clamp(display_bounds.top() + MARGIN, (display_bounds.bottom() - toolbar_size.height - MARGIN).max(display_bounds.top() + MARGIN))
+        (selection.bottom() - toolbar_size.height - MARGIN).clamp(
+            display_bounds.top() + MARGIN,
+            (display_bounds.bottom() - toolbar_size.height - MARGIN)
+                .max(display_bounds.top() + MARGIN),
+        )
     };
 
     Point2f::new(x, y)

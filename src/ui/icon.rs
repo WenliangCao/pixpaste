@@ -83,7 +83,5 @@ pub fn icon(
     tint: impl Fn() -> AdaptiveColor + 'static,
 ) -> impl IntoElement {
     let dim = px(size.points());
-    svg(svg_data_uri(raw_svg(name)))
-        .size(dim)
-        .tint_color(tint)
+    svg(svg_data_uri(raw_svg(name))).size(dim).tint_color(tint)
 }

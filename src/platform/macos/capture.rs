@@ -204,9 +204,8 @@ pub fn capture_all_displays() -> Result<(Vec<Arc<CapturedDisplay>>, f64), String
     let has_v26_rect: bool = unsafe {
         msg_send![cls, respondsToSelector: sel!(captureScreenshotWithRect:configuration:completionHandler:)]
     };
-    let has_v15_rect: bool = unsafe {
-        msg_send![cls, respondsToSelector: sel!(captureImageInRect:completionHandler:)]
-    };
+    let has_v15_rect: bool =
+        unsafe { msg_send![cls, respondsToSelector: sel!(captureImageInRect:completionHandler:)] };
 
     let mut results: Vec<Arc<CapturedDisplay>> = Vec::with_capacity(displays.len());
 
@@ -252,28 +251,30 @@ fn capture_rect_v26(rect: CGRect) -> mpsc::Receiver<Result<SafeCGImage, String>>
         cfg.setDisplayIntent(SCScreenshotDisplayIntent::Local);
         cfg.setDynamicRange(SCScreenshotDynamicRange::SDR);
 
-        let block = RcBlock::new(move |output: *mut SCScreenshotOutput, error: *mut NSError| {
-            objc2::rc::autoreleasepool(|_| {
-                let res = if !error.is_null() {
-                    let err_ref = &*error;
-                    Err(format!(
-                        "ScreenCaptureKit error: {}",
-                        err_ref.localizedDescription()
-                    ))
-                } else if let Some(out_ref) = output.as_ref() {
-                    match out_ref.sdrImage() {
-                        Some(img) => {
-                            let retained = CFRetained::retain(NonNull::from(&*img));
-                            Ok(SafeCGImage(retained))
+        let block = RcBlock::new(
+            move |output: *mut SCScreenshotOutput, error: *mut NSError| {
+                objc2::rc::autoreleasepool(|_| {
+                    let res = if !error.is_null() {
+                        let err_ref = &*error;
+                        Err(format!(
+                            "ScreenCaptureKit error: {}",
+                            err_ref.localizedDescription()
+                        ))
+                    } else if let Some(out_ref) = output.as_ref() {
+                        match out_ref.sdrImage() {
+                            Some(img) => {
+                                let retained = CFRetained::retain(NonNull::from(&*img));
+                                Ok(SafeCGImage(retained))
+                            }
+                            None => Err("SCScreenshotOutput contained no sdrImage".to_owned()),
                         }
-                        None => Err("SCScreenshotOutput contained no sdrImage".to_owned()),
-                    }
-                } else {
-                    Err("SCScreenshotManager returned null output".to_owned())
-                };
-                let _ = tx.send(res);
-            });
-        });
+                    } else {
+                        Err("SCScreenshotManager returned null output".to_owned())
+                    };
+                    let _ = tx.send(res);
+                });
+            },
+        );
 
         SCScreenshotManager::captureScreenshotWithRect_configuration_completionHandler(
             rect,
@@ -291,7 +292,10 @@ fn capture_rect_v15(rect: CGRect) -> mpsc::Receiver<Result<SafeCGImage, String>>
         let block = RcBlock::new(move |img_ptr: *mut CGImage, error: *mut NSError| {
             let res = if !error.is_null() {
                 let err_ref = &*error;
-                Err(format!("ScreenCaptureKit error: {}", err_ref.localizedDescription()))
+                Err(format!(
+                    "ScreenCaptureKit error: {}",
+                    err_ref.localizedDescription()
+                ))
             } else if let Some(nn) = NonNull::new(img_ptr) {
                 let retained = CFRetained::retain(nn);
                 Ok(SafeCGImage(retained))
@@ -314,7 +318,10 @@ fn capture_all_v14(displays: &[DisplayInfo]) -> Result<Vec<Arc<CapturedDisplay>>
             move |content: *mut SCShareableContent, error: *mut NSError| {
                 let res = if !error.is_null() {
                     let err_ref = &*error;
-                    Err(format!("SCShareableContent error: {}", err_ref.localizedDescription()))
+                    Err(format!(
+                        "SCShareableContent error: {}",
+                        err_ref.localizedDescription()
+                    ))
                 } else if let Some(nn) = NonNull::new(content) {
                     Ok(Retained::retain(nn.as_ptr()).expect("valid SCShareableContent"))
                 } else {
@@ -361,7 +368,10 @@ fn capture_all_v14(displays: &[DisplayInfo]) -> Result<Vec<Arc<CapturedDisplay>>
             let block = RcBlock::new(move |img_ptr: *mut CGImage, error: *mut NSError| {
                 let res = if !error.is_null() {
                     let err_ref = &*error;
-                    Err(format!("SCScreenshotManager error: {}", err_ref.localizedDescription()))
+                    Err(format!(
+                        "SCScreenshotManager error: {}",
+                        err_ref.localizedDescription()
+                    ))
                 } else if let Some(nn) = NonNull::new(img_ptr) {
                     Ok(SafeCGImage(CFRetained::retain(nn)))
                 } else {

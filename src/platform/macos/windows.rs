@@ -7,18 +7,16 @@ use objc2_core_foundation::{
 };
 use objc2_core_graphics::{
     CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowAlpha,
-    kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
-    kCGWindowName,
+    kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName,
+    kCGWindowOwnerPID,
 };
 use pixpaste_core::detect::WindowCandidate;
 use pixpaste_core::geometry::Rect2f;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
-    fn CGRectMakeWithDictionaryRepresentation(
-        dict: *const CFDictionary,
-        rect: *mut CGRect,
-    ) -> bool;
+    fn CGRectMakeWithDictionaryRepresentation(dict: *const CFDictionary, rect: *mut CGRect)
+    -> bool;
 }
 
 /// Snapshot all visible on-screen windows front-to-back in global top-left logical coordinates,
@@ -97,7 +95,12 @@ fn get_i32(dict: &CFDictionary, key: &CFString) -> Option<i32> {
     let ptr = get_value(dict, key)?;
     let num: &CFNumber = unsafe { &*ptr.cast::<CFNumber>() };
     let mut out = 0i32;
-    let ok = unsafe { num.value(CFNumberType::SInt32Type, std::ptr::from_mut(&mut out).cast()) };
+    let ok = unsafe {
+        num.value(
+            CFNumberType::SInt32Type,
+            std::ptr::from_mut(&mut out).cast(),
+        )
+    };
     ok.then_some(out)
 }
 
@@ -105,7 +108,12 @@ fn get_f64(dict: &CFDictionary, key: &CFString) -> Option<f64> {
     let ptr = get_value(dict, key)?;
     let num: &CFNumber = unsafe { &*ptr.cast::<CFNumber>() };
     let mut out = 0.0f64;
-    let ok = unsafe { num.value(CFNumberType::Float64Type, std::ptr::from_mut(&mut out).cast()) };
+    let ok = unsafe {
+        num.value(
+            CFNumberType::Float64Type,
+            std::ptr::from_mut(&mut out).cast(),
+        )
+    };
     ok.then_some(out)
 }
 
@@ -118,7 +126,8 @@ fn get_string(dict: &CFDictionary, key: &CFString) -> Option<String> {
 fn get_rect(dict: &CFDictionary, key: &CFString) -> Option<Rect2f> {
     let ptr = get_value(dict, key)?;
     let mut rect = CGRect::ZERO;
-    let ok = unsafe { CGRectMakeWithDictionaryRepresentation(ptr.cast::<CFDictionary>(), &mut rect) };
+    let ok =
+        unsafe { CGRectMakeWithDictionaryRepresentation(ptr.cast::<CFDictionary>(), &mut rect) };
     if ok {
         Some(Rect2f::new(
             rect.origin.x,

@@ -9,8 +9,7 @@ use std::time::Instant;
 
 use pixpaste_core::color::sample_magnifier_grid;
 use pixpaste_core::detect::{
-    DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat, VisualEdgeIndex,
-    WindowCandidate,
+    DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat, VisualEdgeIndex, WindowCandidate,
 };
 use pixpaste_core::geometry::{DisplayInfo, Point2f, Rect2f};
 
@@ -83,10 +82,7 @@ fn bench_resolution(label: &str, w: u32, h: u32, scale: f64) {
     let detector = DisplayDetector::new(display.clone(), &windows, Some(index));
 
     // 2. Per-cursor 3-tier smart query (1000 iterations)
-    let probe = Point2f::new(
-        (w as f64 / scale) * 0.35,
-        (h as f64 / scale) * 0.32,
-    );
+    let probe = Point2f::new((w as f64 / scale) * 0.35, (h as f64 / scale) * 0.32);
     let iters_query = 1000;
     let t1 = Instant::now();
     let mut found = 0usize;

@@ -241,7 +241,11 @@ fn general_tab(store: AppStore) -> impl IntoElement {
                         .child(select_field(
                             "截图快捷键",
                             shortcut_items,
-                            move || Some(SharedString::from(store.config.with(|c| c.capture_shortcut.clone()))),
+                            move || {
+                                Some(SharedString::from(
+                                    store.config.with(|c| c.capture_shortcut.clone()),
+                                ))
+                            },
                             move || {
                                 let cur = store.config.with(|c| c.capture_shortcut.clone());
                                 SHORTCUT_PRESETS
@@ -274,12 +278,30 @@ fn general_tab(store: AppStore) -> impl IntoElement {
             card()
                 .p(px(12.0))
                 .gap(px(6.0))
-                .child(shortcut_hint_row("Tab / 滚轮", "切换智能识别层级（子元素 ↔ 容器 ↔ 窗口 ↔ 屏幕）"))
-                .child(shortcut_hint_row("方向键 / WASD", "1pt 精细移动选区（按住 Option 为 1 物理像素，Shift 调整尺寸）"))
-                .child(shortcut_hint_row("C / Shift", "复制光标处像素色值（按住 Shift 切换 HEX / RGB）"))
-                .child(shortcut_hint_row("Enter / ⌘C / 双击", "无损复制选区到系统剪贴板"))
-                .child(shortcut_hint_row("T / F3", "将选区作为置顶浮动图片贴在屏幕上"))
-                .child(shortcut_hint_row("⌘S / Esc / 右键", "保存截图 / 取消选区或退出截图")),
+                .child(shortcut_hint_row(
+                    "Tab / 滚轮",
+                    "切换智能识别层级（子元素 ↔ 容器 ↔ 窗口 ↔ 屏幕）",
+                ))
+                .child(shortcut_hint_row(
+                    "方向键 / WASD",
+                    "1pt 精细移动选区（按住 Option 为 1 物理像素，Shift 调整尺寸）",
+                ))
+                .child(shortcut_hint_row(
+                    "C / Shift",
+                    "复制光标处像素色值（按住 Shift 切换 HEX / RGB）",
+                ))
+                .child(shortcut_hint_row(
+                    "Enter / ⌘C / 双击",
+                    "无损复制选区到系统剪贴板",
+                ))
+                .child(shortcut_hint_row(
+                    "T / F3",
+                    "将选区作为置顶浮动图片贴在屏幕上",
+                ))
+                .child(shortcut_hint_row(
+                    "⌘S / Esc / 右键",
+                    "保存截图 / 取消选区或退出截图",
+                )),
         )
 }
 
@@ -366,7 +388,11 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
                     select_field(
                         "图片格式",
                         format_items,
-                        move || Some(SharedString::from(store.config.with(|c| c.image_format.id()))),
+                        move || {
+                            Some(SharedString::from(
+                                store.config.with(|c| c.image_format.id()),
+                            ))
+                        },
                         move || {
                             SharedString::from(store.config.with(|c| c.image_format.display_name()))
                         },
@@ -386,7 +412,11 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
                     select_field(
                         "保存方式",
                         save_mode_items,
-                        move || Some(SharedString::from(store.config.with(|c| c.save_behavior.id()))),
+                        move || {
+                            Some(SharedString::from(
+                                store.config.with(|c| c.save_behavior.id()),
+                            ))
+                        },
                         move || {
                             let label = match store.config.with(|c| c.save_behavior) {
                                 SaveBehavior::AskEveryTime => "每次询问保存位置",

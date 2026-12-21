@@ -19,22 +19,17 @@ use nsh_platform_macos::objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
 };
 use nsh_platform_macos::objc2_app_kit::{
-    NSBezierPath, NSColor, NSCursor, NSEvent, NSEventModifierFlags, NSFont,
-    NSFontAttributeName, NSForegroundColorAttributeName, NSStringDrawing, NSTrackingArea,
-    NSTrackingAreaOptions, NSView,
+    NSBezierPath, NSColor, NSCursor, NSEvent, NSEventModifierFlags, NSFont, NSFontAttributeName,
+    NSForegroundColorAttributeName, NSStringDrawing, NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
-use nsh_platform_macos::objc2_foundation::{
-    NSDictionary, NSPoint, NSRect, NSSize, NSString,
-};
+use nsh_platform_macos::objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 use objc2_quartz_core::{CALayer, CATransaction};
 use pixpaste_core::color::{ColorFormat, sample_magnifier_grid};
 use pixpaste_core::detect::{
     CandidateSource, DetectionCandidate, DetectionConfig, DisplayDetector,
 };
-use pixpaste_core::geometry::{
-    Point2f, Rect2f, Size2f, place_magnifier, place_size_badge,
-};
+use pixpaste_core::geometry::{Point2f, Rect2f, Size2f, place_magnifier, place_size_badge};
 use pixpaste_core::selection::{CursorHint, SelectionAction, SelectionMode, SelectionState};
 use serde_json::json;
 
@@ -629,8 +624,7 @@ impl PixpasteCaptureNSView {
         let this = Self::alloc(mtm).set_ivars(CaptureViewIvars {
             state: RefCell::new(CaptureViewState::new(context)),
         });
-        let view: Retained<Self> =
-            unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
+        let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
         view.setWantsLayer(true);
 
         // Create background CALayer for zero-copy CGImage display beneath drawRect overlay.
@@ -756,7 +750,10 @@ fn draw_size_badge(label: &str, selection: Rect2f, bounds: Rect2f) {
     let text_size = unsafe { ns_str.sizeWithAttributes(Some(&attrs)) };
     let pad_x = 8.0;
     let pad_y = 4.0;
-    let badge_size = Size2f::new(text_size.width + pad_x * 2.0, text_size.height + pad_y * 2.0);
+    let badge_size = Size2f::new(
+        text_size.width + pad_x * 2.0,
+        text_size.height + pad_y * 2.0,
+    );
     let pos = place_size_badge(selection, badge_size, bounds);
 
     let bg_rect = NSRect::new(
@@ -792,7 +789,10 @@ fn draw_magnifier(
     let pos = place_magnifier(cursor, total, bounds);
 
     // Rounded container with soft border.
-    let container = NSRect::new(NSPoint::new(pos.x, pos.y), NSSize::new(total.width, total.height));
+    let container = NSRect::new(
+        NSPoint::new(pos.x, pos.y),
+        NSSize::new(total.width, total.height),
+    );
     let clip = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(container, 9.0, 9.0);
 
     if let Some(ctx) = objc2_app_kit::NSGraphicsContext::currentContext() {
@@ -841,7 +841,10 @@ fn draw_magnifier(
         let center_col = grid.cols / 2;
         let center_row = grid.rows / 2;
         let center_rect = NSRect::new(
-            NSPoint::new(pos.x + center_col as f64 * CELL, pos.y + center_row as f64 * CELL),
+            NSPoint::new(
+                pos.x + center_col as f64 * CELL,
+                pos.y + center_row as f64 * CELL,
+            ),
             NSSize::new(CELL, CELL),
         );
         let center_box = NSBezierPath::bezierPathWithRect(center_rect);
@@ -858,7 +861,10 @@ fn draw_magnifier(
         NSBezierPath::fillRect(footer_rect);
 
         // Color swatch dot.
-        let sw = NSRect::new(NSPoint::new(pos.x + 8.0, pos.y + grid_h + 7.0), NSSize::new(11.0, 11.0));
+        let sw = NSRect::new(
+            NSPoint::new(pos.x + 8.0, pos.y + grid_h + 7.0),
+            NSSize::new(11.0, 11.0),
+        );
         let sw_path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(sw, 3.0, 3.0);
         let cc = grid.center_color;
         NSColor::colorWithSRGBRed_green_blue_alpha(
@@ -994,7 +1000,11 @@ impl NativeComponent for CaptureSurfaceComponent {
 
     fn command(&mut self, name: &str, _args: &JsonValue) {
         if name == "refreshAx" {
-            self.view.ivars().state.borrow_mut().refresh_smart_candidates();
+            self.view
+                .ivars()
+                .state
+                .borrow_mut()
+                .refresh_smart_candidates();
             self.view.setNeedsDisplay(true);
         }
     }

@@ -58,12 +58,12 @@ fn settings_tabs_selects_switches_and_reset_work_end_to_end() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_imageio_lossless_crop_and_encode_png_jpeg_tiff() {
+    use nsh_app_pixpaste::platform::macos::image_io::{crop_cg_image, encode_cg_image};
     use objc2_core_foundation::CFData;
     use objc2_core_graphics::{
-        CGBitmapInfo, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo,
-        CGImageByteOrderInfo, CGColorRenderingIntent,
+        CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage,
+        CGImageAlphaInfo, CGImageByteOrderInfo,
     };
-    use nsh_app_pixpaste::platform::macos::image_io::{crop_cg_image, encode_cg_image};
     use pixpaste_core::config::ImageFormat;
     use pixpaste_core::geometry::PixelRect;
 

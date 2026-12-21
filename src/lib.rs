@@ -146,4 +146,3 @@ pub fn SettingsPreview() -> impl IntoElement {
         .attributes(attrs)
         .content(move || screens::settings::settings_view(store))
 }
-

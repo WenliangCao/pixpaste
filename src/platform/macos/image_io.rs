@@ -45,8 +45,8 @@ pub fn encode_cg_image(
         ImageFormat::Tiff => CFString::from_static_str("public.tiff"),
     };
 
-    let data = CFMutableData::new(None, 0)
-        .ok_or_else(|| "failed to allocate CFMutableData".to_owned())?;
+    let data =
+        CFMutableData::new(None, 0).ok_or_else(|| "failed to allocate CFMutableData".to_owned())?;
     let dest = unsafe { CGImageDestination::with_data(&data, &uti, 1, None) }
         .ok_or_else(|| "CGImageDestinationCreateWithData failed".to_owned())?;
 
@@ -82,8 +82,7 @@ pub fn save_cg_image(
                 .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
         }
     }
-    std::fs::write(path, &bytes)
-        .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+    std::fs::write(path, &bytes).map_err(|e| format!("failed to write {}: {e}", path.display()))?;
     Ok(bytes.len())
 }
 

@@ -1,6 +1,8 @@
 //! Lossless macOS `NSPasteboard` integration (PNG + TIFF + plain text color copy).
 
-use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF};
+use objc2_app_kit::{
+    NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
+};
 use objc2_core_graphics::CGImage;
 use objc2_foundation::NSData;
 use pixpaste_core::config::ImageFormat;

@@ -38,8 +38,7 @@ pub fn request_accessibility_prompt() -> bool {
     };
     unsafe {
         let keys = [kAXTrustedCheckOptionPrompt];
-        let true_val: *const c_void =
-            std::ptr::from_ref(CFBoolean::new(true)).cast::<c_void>();
+        let true_val: *const c_void = std::ptr::from_ref(CFBoolean::new(true)).cast::<c_void>();
         let values = [true_val];
         let dict = CfDict::new(
             None,

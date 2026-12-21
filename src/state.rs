@@ -92,9 +92,7 @@ impl AppStore {
         };
 
         spawn(async move {
-            store
-                .launch_at_login_enabled
-                .set(launch_at_login().await);
+            store.launch_at_login_enabled.set(launch_at_login().await);
         });
 
         store
@@ -133,8 +131,7 @@ impl AppStore {
             if let Err(err) = set_launch_at_login(enabled).await {
                 log::warn!("set_launch_at_login({enabled}) failed: {err}");
             }
-            self.launch_at_login_enabled
-                .set(launch_at_login().await);
+            self.launch_at_login_enabled.set(launch_at_login().await);
         });
     }
 
@@ -306,19 +303,17 @@ impl AppStore {
                 }
                 self.cancel_capture();
             }
-            "pin" => {
-                match platform::create_pin_from_selection(session_id, display_index, rect) {
-                    Ok(pin) => {
-                        self.cancel_capture();
-                        self.open_pin_window(pin);
-                    }
-                    Err(e) => {
-                        log::error!("Pin failed: {e}");
-                        self.set_status(format!("贴图失败: {e}"));
-                        self.cancel_capture();
-                    }
+            "pin" => match platform::create_pin_from_selection(session_id, display_index, rect) {
+                Ok(pin) => {
+                    self.cancel_capture();
+                    self.open_pin_window(pin);
                 }
-            }
+                Err(e) => {
+                    log::error!("Pin failed: {e}");
+                    self.set_status(format!("贴图失败: {e}"));
+                    self.cancel_capture();
+                }
+            },
             "save" => {
                 // Crop first, immediately drop full-screen capture buffers, then save!
                 let cropped = platform::crop_from_session(session_id, display_index, rect);
@@ -441,7 +436,8 @@ impl AppStore {
             self.active_pins.update(|list| {
                 list.push(ActivePin { pin_id, window: w });
             });
-            self.pin_count.set(self.active_pins.with_untracked(Vec::len));
+            self.pin_count
+                .set(self.active_pins.with_untracked(Vec::len));
         } else {
             platform::remove_pin_image(pin_id);
         }
@@ -470,8 +466,10 @@ impl AppStore {
     }
 
     fn cleanup_closed_pin(self, pin_id: u64) {
-        self.active_pins.update(|list| list.retain(|p| p.pin_id != pin_id));
-        self.pin_count.set(self.active_pins.with_untracked(Vec::len));
+        self.active_pins
+            .update(|list| list.retain(|p| p.pin_id != pin_id));
+        self.pin_count
+            .set(self.active_pins.with_untracked(Vec::len));
         platform::remove_pin_image(pin_id);
     }
 

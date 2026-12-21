@@ -6,7 +6,7 @@ use pixpaste_core::geometry::{DisplayInfo, Rect2f, Size2f, place_toolbar};
 use serde_json::json;
 
 use crate::state::AppStore;
-use crate::ui::{IconName, Motion, floating_toolbar, icon_button, toolbar_button, ButtonVariant};
+use crate::ui::{ButtonVariant, IconName, Motion, floating_toolbar, icon_button, toolbar_button};
 
 /// Estimated logical size of the compact floating Action Toolbar (`Pin | Save | Copy | Close`).
 const TOOLBAR_SIZE: Size2f = Size2f::new(268.0, 40.0);

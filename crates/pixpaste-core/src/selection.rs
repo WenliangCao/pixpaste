@@ -136,7 +136,9 @@ impl SelectionState {
     #[inline]
     pub fn show_toolbar(&self) -> bool {
         matches!(self.mode, SelectionMode::Selected)
-            && self.selection.is_some_and(|r| r.width >= 2.0 && r.height >= 2.0)
+            && self
+                .selection
+                .is_some_and(|r| r.width >= 2.0 && r.height >= 2.0)
     }
 
     /// Whether the pixel magnifier (loupe) should be displayed.
@@ -294,10 +296,7 @@ impl SelectionState {
                         let dx = pos.x - anchor.x;
                         let dy = pos.y - anchor.y;
                         let side = dx.abs().max(dy.abs());
-                        Point2f::new(
-                            anchor.x + side * dx.signum(),
-                            anchor.y + side * dy.signum(),
-                        )
+                        Point2f::new(anchor.x + side * dx.signum(), anchor.y + side * dy.signum())
                     } else {
                         pos
                     };

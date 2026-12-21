@@ -19,6 +19,4 @@ pub use detect::{
     PixelFormat, VisualEdgeIndex, WindowCandidate,
 };
 pub use geometry::{DisplayInfo, PixelRect, Point2f, Rect2f, Size2f};
-pub use selection::{
-    CursorHint, ResizeHandle, SelectionAction, SelectionMode, SelectionState,
-};
+pub use selection::{CursorHint, ResizeHandle, SelectionAction, SelectionMode, SelectionState};

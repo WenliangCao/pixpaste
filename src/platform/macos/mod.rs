@@ -200,7 +200,13 @@ pub fn save_image(
     scale_factor: f64,
     jpeg_quality: u8,
 ) -> Result<usize, String> {
-    image_io::save_cg_image(image.as_cg_image(), path, format, scale_factor, jpeg_quality)
+    image_io::save_cg_image(
+        image.as_cg_image(),
+        path,
+        format,
+        scale_factor,
+        jpeg_quality,
+    )
 }
 
 /// Default save directory on macOS (`~/Desktop`).

@@ -69,11 +69,11 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(target_os = "macos")]
 fn run_macos_live_benchmark() -> std::process::ExitCode {
-    use std::time::Instant;
     use nsh_app_pixpaste::platform;
     use pixpaste_core::config::ImageFormat;
     use pixpaste_core::detect::{DetectionConfig, DisplayDetector};
     use pixpaste_core::geometry::{Point2f, Rect2f};
+    use std::time::Instant;
 
     let perms = platform::check_permissions();
     println!("=== Pixpaste Live macOS Native Benchmark ===");
@@ -128,10 +128,16 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
                         disp.info.bounds.height * (gy as f64 / 6.0),
                     );
                     let cs = detector.query(pt, &[], buf.as_ref(), DetectionConfig::default());
-                    if cs.iter().any(|c| c.source == pixpaste_core::CandidateSource::VisualRegion) {
+                    if cs
+                        .iter()
+                        .any(|c| c.source == pixpaste_core::CandidateSource::VisualRegion)
+                    {
                         visual_hits += 1;
                     }
-                    if cs.iter().any(|c| c.source == pixpaste_core::CandidateSource::Window) {
+                    if cs
+                        .iter()
+                        .any(|c| c.source == pixpaste_core::CandidateSource::Window)
+                    {
                         win_hits += 1;
                     }
                 }
@@ -249,4 +255,3 @@ fn run_macos_reclaim_benchmark() -> std::process::ExitCode {
 compile_error!(
     "Run this binary on macOS, Windows or Linux; use the TSX entry with nsh run for iOS and Android."
 );
-

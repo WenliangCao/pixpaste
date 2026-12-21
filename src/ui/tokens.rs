@@ -67,28 +67,16 @@ pub fn ui_tokens() -> UiTokens {
         primary_foreground: AdaptiveColor::new(rgb(0xffffff), rgb(0xffffff)),
         secondary: AdaptiveColor::new(rgb(0xe8e8ed), rgb(0x34343a)),
         secondary_hover: AdaptiveColor::new(rgb(0xdcdce3), rgb(0x3e3e45)),
-        ghost_hover: AdaptiveColor::new(
-            rgb(0x000000).opacity(0.06),
-            rgb(0xffffff).opacity(0.09),
-        ),
+        ghost_hover: AdaptiveColor::new(rgb(0x000000).opacity(0.06), rgb(0xffffff).opacity(0.09)),
         border: AdaptiveColor::new(rgb(0xd8d8df), rgb(0x3a3a40)),
         ring: t.ring,
         destructive: AdaptiveColor::new(rgb(0xd70015), rgb(0xff453a)),
         destructive_foreground: AdaptiveColor::new(rgb(0xffffff), rgb(0xffffff)),
         success: AdaptiveColor::new(rgb(0x1e8e3e), rgb(0x30d158)),
-        success_tint: AdaptiveColor::new(
-            rgb(0x1e8e3e).opacity(0.12),
-            rgb(0x30d158).opacity(0.16),
-        ),
+        success_tint: AdaptiveColor::new(rgb(0x1e8e3e).opacity(0.12), rgb(0x30d158).opacity(0.16)),
         warning: AdaptiveColor::new(rgb(0xb26a00), rgb(0xffd60a)),
-        warning_tint: AdaptiveColor::new(
-            rgb(0xb26a00).opacity(0.13),
-            rgb(0xffd60a).opacity(0.15),
-        ),
-        accent_tint: AdaptiveColor::new(
-            rgb(0x007aff).opacity(0.12),
-            rgb(0x0a84ff).opacity(0.18),
-        ),
+        warning_tint: AdaptiveColor::new(rgb(0xb26a00).opacity(0.13), rgb(0xffd60a).opacity(0.15)),
+        accent_tint: AdaptiveColor::new(rgb(0x007aff).opacity(0.12), rgb(0x0a84ff).opacity(0.18)),
         switch_track_off: AdaptiveColor::new(rgb(0xcfcfd6), rgb(0x48484f)),
         switch_thumb: AdaptiveColor::new(rgb(0xffffff), rgb(0xffffff)),
         radius_control: px(7.0),
@@ -109,7 +97,8 @@ pub fn apply_floating_glass(el: View) -> View {
 
     #[cfg(target_os = "macos")]
     {
-        el.glass_effect(GlassEffect::Regular).backdrop_blur(px(22.0))
+        el.glass_effect(GlassEffect::Regular)
+            .backdrop_blur(px(22.0))
     }
     #[cfg(not(target_os = "macos"))]
     {

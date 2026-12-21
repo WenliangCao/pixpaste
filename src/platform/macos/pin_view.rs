@@ -304,8 +304,7 @@ impl PixpastePinNSView {
         let this = Self::alloc(mtm).set_ivars(PinViewIvars {
             state: RefCell::new(PinViewState::new(context)),
         });
-        let view: Retained<Self> =
-            unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
+        let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
         view.setWantsLayer(true);
 
         if let Some(root_layer) = view.layer() {

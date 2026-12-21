@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 
-use objc2_core_foundation::{CGPoint, CGSize, CFRetained, CFString};
+use objc2_core_foundation::{CFRetained, CFString, CGPoint, CGSize};
 use pixpaste_core::geometry::{Point2f, Rect2f};
 
 type AXUIElementRef = *mut c_void;
@@ -283,7 +283,9 @@ unsafe fn read_element_role(element: AXUIElementRef, attr_role: &CFString) -> Op
         return None;
     }
     let retained: Option<CFRetained<CFString>> = unsafe {
-        CFRetained::from_raw(std::ptr::NonNull::new(role_val.cast_mut().cast::<CFString>())?)
+        CFRetained::from_raw(std::ptr::NonNull::new(
+            role_val.cast_mut().cast::<CFString>(),
+        )?)
     }
     .into();
     retained.map(|s| {

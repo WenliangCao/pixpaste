@@ -165,7 +165,11 @@ impl VisualEdgeIndex {
         for gy in 0..grid_h {
             let py = gy * stride_px;
             let row_ptr = py * bpr;
-            let prev_row_ptr = if gy > 0 { (py - stride_px) * bpr } else { row_ptr };
+            let prev_row_ptr = if gy > 0 {
+                (py - stride_px) * bpr
+            } else {
+                row_ptr
+            };
 
             let mut acc_h = 0u32;
             let mut acc_v = 0u32;
@@ -310,9 +314,13 @@ impl VisualEdgeIndex {
         let mut lefts = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut x = cx.saturating_sub(2);
         while x > rx0 && lefts.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_v[cy * self.grid_w + x] > 0 && self.vert_band_density(x, py0, py1) >= 0.62 {
+            if self.edge_v[cy * self.grid_w + x] > 0 && self.vert_band_density(x, py0, py1) >= 0.62
+            {
                 // Skip adjacent pixels of the same border line.
-                if lefts.last().is_none_or(|&prev: &usize| prev.saturating_sub(x) >= 6) {
+                if lefts
+                    .last()
+                    .is_none_or(|&prev: &usize| prev.saturating_sub(x) >= 6)
+                {
                     lefts.push(x);
                 }
             }
@@ -329,8 +337,12 @@ impl VisualEdgeIndex {
         let mut rights = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut x = (cx + 2).min(rx1);
         while x < rx1 && rights.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_v[cy * self.grid_w + x] > 0 && self.vert_band_density(x, py0, py1) >= 0.62 {
-                if rights.last().is_none_or(|&prev: &usize| x.saturating_sub(prev) >= 6) {
+            if self.edge_v[cy * self.grid_w + x] > 0 && self.vert_band_density(x, py0, py1) >= 0.62
+            {
+                if rights
+                    .last()
+                    .is_none_or(|&prev: &usize| x.saturating_sub(prev) >= 6)
+                {
                     rights.push(x);
                 }
             }
@@ -344,8 +356,12 @@ impl VisualEdgeIndex {
         let mut tops = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut y = cy.saturating_sub(2);
         while y > ry0 && tops.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_h[y * self.grid_w + cx] > 0 && self.horiz_band_density(y, px0, px1) >= 0.62 {
-                if tops.last().is_none_or(|&prev: &usize| prev.saturating_sub(y) >= 6) {
+            if self.edge_h[y * self.grid_w + cx] > 0 && self.horiz_band_density(y, px0, px1) >= 0.62
+            {
+                if tops
+                    .last()
+                    .is_none_or(|&prev: &usize| prev.saturating_sub(y) >= 6)
+                {
                     tops.push(y);
                 }
             }
@@ -361,8 +377,12 @@ impl VisualEdgeIndex {
         let mut bottoms = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut y = (cy + 2).min(ry1);
         while y < ry1 && bottoms.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_h[y * self.grid_w + cx] > 0 && self.horiz_band_density(y, px0, px1) >= 0.62 {
-                if bottoms.last().is_none_or(|&prev: &usize| y.saturating_sub(prev) >= 6) {
+            if self.edge_h[y * self.grid_w + cx] > 0 && self.horiz_band_density(y, px0, px1) >= 0.62
+            {
+                if bottoms
+                    .last()
+                    .is_none_or(|&prev: &usize| y.saturating_sub(prev) >= 6)
+                {
                     bottoms.push(y);
                 }
             }
@@ -463,9 +483,7 @@ impl VisualEdgeIndex {
         scored.sort_by(|a, b| {
             let area_a = (a.2 - a.0) * (a.3 - a.1);
             let area_b = (b.2 - b.0) * (b.3 - b.1);
-            area_a
-                .cmp(&area_b)
-                .then_with(|| b.4.total_cmp(&a.4))
+            area_a.cmp(&area_b).then_with(|| b.4.total_cmp(&a.4))
         });
 
         // Deduplicate near-identical boxes (keep highest-scoring representative per scale).
@@ -476,7 +494,10 @@ impl VisualEdgeIndex {
                 let gt = et as usize / s;
                 let gr = er as usize / s;
                 let gb = eb as usize / s;
-                gl.abs_diff(l) <= 4 && gt.abs_diff(t) <= 4 && gr.abs_diff(r) <= 4 && gb.abs_diff(b) <= 4
+                gl.abs_diff(l) <= 4
+                    && gt.abs_diff(t) <= 4
+                    && gr.abs_diff(r) <= 4
+                    && gb.abs_diff(b) <= 4
             });
             if dup {
                 continue;
@@ -743,7 +764,10 @@ impl DisplayDetector {
         // Deduplicate near-identical rectangles (within 3pt on all 4 edges).
         let mut deduped: Vec<DetectionCandidate> = Vec::with_capacity(raw.len());
         for cand in raw {
-            if let Some(existing) = deduped.iter_mut().find(|e| e.rect.approx_eq(cand.rect, 3.0)) {
+            if let Some(existing) = deduped
+                .iter_mut()
+                .find(|e| e.rect.approx_eq(cand.rect, 3.0))
+            {
                 // Keep the higher-priority source (e.g. AX element or Window over generic Display).
                 if cand.source < existing.source || cand.confidence > existing.confidence {
                     *existing = cand;
