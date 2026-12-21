@@ -1,0 +1,122 @@
+//! Zoom and opacity of a floating pinned image.
+
+use crate::geometry::{Point2f, Rect2f, Size2f};
+
+const ZOOM: std::ops::RangeInclusive<f64> = 0.25..=5.0;
+const OPACITY: std::ops::RangeInclusive<f64> = 0.2..=1.0;
+/// A pin's smallest side, in points.
+pub const MIN_SIDE: f64 = 24.0;
+
+/// Vertical travel of one scroll event, positive upwards.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScrollStep {
+    /// Points, from a touchpad.
+    Points(f64),
+    /// Notches, from a mouse wheel.
+    Lines(f64),
+}
+
+/// How one pin is shown.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PinView {
+    base: Size2f,
+    zoom: f64,
+    opacity: f64,
+}
+
+impl PinView {
+    /// `base` is the size at 100%, in points.
+    pub fn new(base: Size2f) -> Self {
+        Self {
+            base: Size2f::new(base.width.max(MIN_SIDE), base.height.max(MIN_SIDE)),
+            zoom: 1.0,
+            opacity: 1.0,
+        }
+    }
+
+    pub fn zoom(&self) -> f64 {
+        self.zoom
+    }
+
+    pub fn opacity(&self) -> f64 {
+        self.opacity
+    }
+
+    pub fn zoom_by(&mut self, factor: f64) {
+        self.zoom = (self.zoom * factor).clamp(*ZOOM.start(), *ZOOM.end());
+    }
+
+    pub fn reset_zoom(&mut self) {
+        self.zoom = 1.0;
+    }
+
+    pub fn set_opacity(&mut self, opacity: f64) {
+        self.opacity = opacity.clamp(*OPACITY.start(), *OPACITY.end());
+    }
+
+    pub fn scroll_zoom(&mut self, step: ScrollStep) {
+        self.zoom_by(match step {
+            ScrollStep::Points(dy) => (1.0 + dy * 0.005).clamp(0.85, 1.15),
+            ScrollStep::Lines(dy) if dy > 0.0 => 1.08,
+            ScrollStep::Lines(dy) if dy < 0.0 => 1.0 / 1.08,
+            ScrollStep::Lines(_) => 1.0,
+        });
+    }
+
+    pub fn scroll_opacity(&mut self, step: ScrollStep) {
+        self.set_opacity(
+            self.opacity
+                + match step {
+                    ScrollStep::Points(dy) => dy * 0.004,
+                    ScrollStep::Lines(0.0) => 0.0,
+                    ScrollStep::Lines(dy) => dy.signum() * 0.08,
+                },
+        );
+    }
+
+    /// The window frame of the current zoom, around `center`.
+    pub fn frame_around(&self, center: Point2f) -> Rect2f {
+        let width = (self.base.width * self.zoom).max(MIN_SIDE);
+        let height = (self.base.height * self.zoom).max(MIN_SIDE);
+        Rect2f::new(
+            center.x - width * 0.5,
+            center.y - height * 0.5,
+            width,
+            height,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_keeps_the_center_and_stays_in_range() {
+        let mut pin = PinView::new(Size2f::new(200.0, 100.0));
+        let center = Point2f::new(500.0, 300.0);
+        pin.zoom_by(2.0);
+        assert_eq!(
+            pin.frame_around(center),
+            Rect2f::new(300.0, 200.0, 400.0, 200.0)
+        );
+        pin.zoom_by(100.0);
+        assert_eq!(pin.zoom(), 5.0);
+        pin.zoom_by(0.0001);
+        assert_eq!(pin.zoom(), 0.25);
+        pin.reset_zoom();
+        assert_eq!(pin.frame_around(center).center(), center);
+        assert_eq!(pin.zoom(), 1.0);
+    }
+
+    #[test]
+    fn scrolling_changes_opacity_within_its_range() {
+        let mut pin = PinView::new(Size2f::new(200.0, 100.0));
+        pin.scroll_opacity(ScrollStep::Lines(-1.0));
+        assert!((pin.opacity() - 0.92).abs() < 1e-9);
+        pin.scroll_opacity(ScrollStep::Points(-1000.0));
+        assert_eq!(pin.opacity(), 0.2);
+        pin.scroll_opacity(ScrollStep::Points(1000.0));
+        assert_eq!(pin.opacity(), 1.0);
+    }
+}

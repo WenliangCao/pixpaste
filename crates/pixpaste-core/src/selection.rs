@@ -1,0 +1,529 @@
+//! Interactive screenshot selection state machine (Snipaste-grade ergonomics).
+//!
+//! Supports:
+//! - Smart-detected hover highlight with single-click instant selection
+//! - Freeform click-and-drag selection (with `Shift` square lock)
+//! - Dragging inside the selection to move it smoothly within display bounds
+//! - 8-handle resize (4 corners + 4 edges) with seamless flipping across opposite edges
+//! - Precision keyboard nudging (`1pt`, `1px` physical, or `10pt`) and resize (`Shift+Arrows`)
+//! - Right-click / `Esc` two-step dismissal: clears active selection first, then exits capture
+
+use crate::geometry::{Point2f, Rect2f};
+
+/// The 8 interactive resize handles around an active selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ResizeHandle {
+    TopLeft,
+    Top,
+    TopRight,
+    Right,
+    BottomRight,
+    Bottom,
+    BottomLeft,
+    Left,
+}
+
+/// Recommended pointer cursor for the current hover / drag state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CursorHint {
+    Crosshair,
+    Move,
+    ResizeNwSe,
+    ResizeNeSw,
+    ResizeNs,
+    ResizeEw,
+}
+
+impl ResizeHandle {
+    #[inline]
+    pub const fn cursor(self) -> CursorHint {
+        match self {
+            Self::TopLeft | Self::BottomRight => CursorHint::ResizeNwSe,
+            Self::TopRight | Self::BottomLeft => CursorHint::ResizeNeSw,
+            Self::Top | Self::Bottom => CursorHint::ResizeNs,
+            Self::Left | Self::Right => CursorHint::ResizeEw,
+        }
+    }
+}
+
+/// Current mode of the capture overlay interaction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SelectionMode {
+    /// Hovering before any selection exists; smart-detected candidate is highlighted.
+    Hovering,
+    /// User pressed mouse and is dragging a new selection (or hasn't crossed drag threshold yet).
+    DraggingNew {
+        anchor: Point2f,
+        has_dragged: bool,
+        smart_fallback: Option<Rect2f>,
+    },
+    /// Selection is settled; floating Action Toolbar is visible.
+    Selected,
+    /// User is dragging the interior of the selection to translate it.
+    Moving {
+        drag_start: Point2f,
+        initial_rect: Rect2f,
+    },
+    /// User is dragging one of the 8 resize handles.
+    Resizing {
+        handle: ResizeHandle,
+        /// Fixed anchor edges that stay pinned unless flipped.
+        initial_rect: Rect2f,
+    },
+}
+
+/// High-level action produced by an input event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionAction {
+    None,
+    /// Visual state changed; overlay should redraw.
+    Redraw,
+    /// User double-clicked inside the selection (trigger default quick copy).
+    QuickCopy,
+    /// User pressed Escape or right-clicked with no active selection -> exit capture.
+    ExitCapture,
+}
+
+/// Full interactive selection state for one display.
+#[derive(Debug, Clone)]
+pub struct SelectionState {
+    pub display_bounds: Rect2f,
+    pub scale_factor: f64,
+    pub mode: SelectionMode,
+    /// Active settled or in-progress selection rect in display-local points.
+    pub selection: Option<Rect2f>,
+    /// Currently hovered smart-detected rect (only used when `mode == Hovering`).
+    pub smart_candidate: Option<Rect2f>,
+    /// Current cursor position in display-local points.
+    pub cursor: Point2f,
+    /// Hovered resize handle while in `Selected` mode.
+    pub hovered_handle: Option<ResizeHandle>,
+}
+
+/// Hit radius around each corner/edge handle in logical points.
+const HANDLE_HIT_RADIUS: f64 = 7.0;
+/// Minimum pointer travel in points to distinguish drag-to-select from click-smart-rect.
+const DRAG_THRESHOLD_SQ: f64 = 9.0; // 3pt
+
+impl SelectionState {
+    pub fn new(display_bounds: Rect2f, scale_factor: f64, initial_cursor: Point2f) -> Self {
+        Self {
+            display_bounds,
+            scale_factor: scale_factor.max(1.0),
+            mode: SelectionMode::Hovering,
+            selection: None,
+            smart_candidate: None,
+            cursor: initial_cursor,
+            hovered_handle: None,
+        }
+    }
+
+    /// The rectangle that should currently be cut out of the dim mask.
+    #[inline]
+    pub fn active_rect(&self) -> Option<Rect2f> {
+        match self.mode {
+            SelectionMode::Hovering => self.smart_candidate,
+            SelectionMode::DraggingNew {
+                has_dragged: false,
+                smart_fallback,
+                ..
+            } => smart_fallback,
+            _ => self.selection,
+        }
+    }
+
+    /// Whether the floating Action Toolbar should be displayed.
+    #[inline]
+    pub fn show_toolbar(&self) -> bool {
+        matches!(self.mode, SelectionMode::Selected)
+            && self
+                .selection
+                .is_some_and(|r| r.width >= 2.0 && r.height >= 2.0)
+    }
+
+    /// Whether the pixel magnifier (loupe) should be displayed.
+    #[inline]
+    pub fn show_magnifier(&self) -> bool {
+        matches!(
+            self.mode,
+            SelectionMode::Hovering
+                | SelectionMode::DraggingNew { .. }
+                | SelectionMode::Resizing { .. }
+        )
+    }
+
+    /// Current pointer cursor hint.
+    pub fn cursor_hint(&self) -> CursorHint {
+        match self.mode {
+            SelectionMode::Hovering | SelectionMode::DraggingNew { .. } => CursorHint::Crosshair,
+            SelectionMode::Moving { .. } => CursorHint::Move,
+            SelectionMode::Resizing { handle, .. } => handle.cursor(),
+            SelectionMode::Selected => {
+                if let Some(h) = self.hovered_handle {
+                    h.cursor()
+                } else if self.selection.is_some_and(|r| r.contains(self.cursor)) {
+                    CursorHint::Move
+                } else {
+                    CursorHint::Crosshair
+                }
+            }
+        }
+    }
+
+    /// Update the hovered smart candidate (when in `Hovering` mode).
+    pub fn set_smart_candidate(&mut self, rect: Option<Rect2f>) -> bool {
+        if self.smart_candidate != rect {
+            self.smart_candidate = rect;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Hit-test the 8 resize handles around `rect` at point `p`.
+    pub fn hit_test_handle(rect: Rect2f, p: Point2f) -> Option<ResizeHandle> {
+        let r = HANDLE_HIT_RADIUS;
+        let l = rect.left();
+        let t = rect.top();
+        let ri = rect.right();
+        let b = rect.bottom();
+
+        // Corners have priority over edges.
+        if (p.x - l).abs() <= r && (p.y - t).abs() <= r {
+            return Some(ResizeHandle::TopLeft);
+        }
+        if (p.x - ri).abs() <= r && (p.y - t).abs() <= r {
+            return Some(ResizeHandle::TopRight);
+        }
+        if (p.x - l).abs() <= r && (p.y - b).abs() <= r {
+            return Some(ResizeHandle::BottomLeft);
+        }
+        if (p.x - ri).abs() <= r && (p.y - b).abs() <= r {
+            return Some(ResizeHandle::BottomRight);
+        }
+
+        // Edges along the full side (much easier to grab than tiny midpoint-only squares).
+        if p.x >= l - r && p.x <= ri + r {
+            if (p.y - t).abs() <= r {
+                return Some(ResizeHandle::Top);
+            }
+            if (p.y - b).abs() <= r {
+                return Some(ResizeHandle::Bottom);
+            }
+        }
+        if p.y >= t - r && p.y <= b + r {
+            if (p.x - l).abs() <= r {
+                return Some(ResizeHandle::Left);
+            }
+            if (p.x - ri).abs() <= r {
+                return Some(ResizeHandle::Right);
+            }
+        }
+
+        None
+    }
+
+    /// Handle pointer press (`click_count == 2` for double-click).
+    pub fn on_mouse_down(&mut self, pos: Point2f, click_count: u32) -> SelectionAction {
+        let pos = self.clamp_point(pos);
+        self.cursor = pos;
+
+        if self.mode == SelectionMode::Selected
+            && let Some(sel) = self.selection
+        {
+            if click_count >= 2 && sel.contains(pos) {
+                return SelectionAction::QuickCopy;
+            }
+            if let Some(handle) = Self::hit_test_handle(sel, pos) {
+                self.mode = SelectionMode::Resizing {
+                    handle,
+                    initial_rect: sel,
+                };
+                self.hovered_handle = Some(handle);
+                return SelectionAction::Redraw;
+            }
+            if sel.contains(pos) {
+                self.mode = SelectionMode::Moving {
+                    drag_start: pos,
+                    initial_rect: sel,
+                };
+                return SelectionAction::Redraw;
+            }
+        }
+
+        // Start a brand-new selection (or prepare to commit smart candidate on plain click).
+        let smart_fallback = if self.mode == SelectionMode::Hovering {
+            self.smart_candidate
+        } else {
+            None
+        };
+        self.mode = SelectionMode::DraggingNew {
+            anchor: pos,
+            has_dragged: false,
+            smart_fallback,
+        };
+        SelectionAction::Redraw
+    }
+
+    /// Handle pointer move (while hovering or dragging). `shift` locks 1:1 aspect ratio when dragging new.
+    pub fn on_mouse_move(&mut self, pos: Point2f, shift: bool) -> SelectionAction {
+        let pos = self.clamp_point(pos);
+        self.cursor = pos;
+
+        match self.mode {
+            SelectionMode::Hovering => SelectionAction::Redraw,
+            SelectionMode::Selected => {
+                self.hovered_handle = self
+                    .selection
+                    .and_then(|sel| Self::hit_test_handle(sel, pos));
+                SelectionAction::Redraw
+            }
+            SelectionMode::DraggingNew {
+                anchor,
+                mut has_dragged,
+                smart_fallback,
+            } => {
+                if !has_dragged && anchor.distance_sq(pos) >= DRAG_THRESHOLD_SQ {
+                    has_dragged = true;
+                    self.mode = SelectionMode::DraggingNew {
+                        anchor,
+                        has_dragged: true,
+                        smart_fallback,
+                    };
+                }
+                if has_dragged {
+                    let target = if shift {
+                        let dx = pos.x - anchor.x;
+                        let dy = pos.y - anchor.y;
+                        let side = dx.abs().max(dy.abs());
+                        Point2f::new(anchor.x + side * dx.signum(), anchor.y + side * dy.signum())
+                    } else {
+                        pos
+                    };
+                    let rect = Rect2f::from_points(anchor, self.clamp_point(target))
+                        .snap_to_pixel_grid(self.scale_factor);
+                    self.selection = Some(rect);
+                }
+                SelectionAction::Redraw
+            }
+            SelectionMode::Moving {
+                drag_start,
+                initial_rect,
+            } => {
+                let dx = pos.x - drag_start.x;
+                let dy = pos.y - drag_start.y;
+                let moved = initial_rect
+                    .translate(dx, dy)
+                    .clamp_inside(self.display_bounds)
+                    .snap_to_pixel_grid(self.scale_factor);
+                self.selection = Some(moved);
+                SelectionAction::Redraw
+            }
+            SelectionMode::Resizing {
+                handle,
+                initial_rect,
+            } => {
+                let resized = Self::apply_resize(handle, initial_rect, pos)
+                    .clamp_inside(self.display_bounds)
+                    .snap_to_pixel_grid(self.scale_factor);
+                self.selection = Some(resized);
+                SelectionAction::Redraw
+            }
+        }
+    }
+
+    /// Handle pointer release.
+    pub fn on_mouse_up(&mut self, pos: Point2f) -> SelectionAction {
+        let pos = self.clamp_point(pos);
+        self.cursor = pos;
+
+        match self.mode {
+            SelectionMode::DraggingNew {
+                has_dragged,
+                smart_fallback,
+                ..
+            } => {
+                if !has_dragged {
+                    if let Some(smart) = smart_fallback {
+                        self.selection = Some(smart.clamp_inside(self.display_bounds));
+                        self.mode = SelectionMode::Selected;
+                    } else {
+                        self.selection = None;
+                        self.mode = SelectionMode::Hovering;
+                    }
+                } else if self
+                    .selection
+                    .is_some_and(|r| r.width >= 2.0 && r.height >= 2.0)
+                {
+                    self.mode = SelectionMode::Selected;
+                } else {
+                    self.selection = None;
+                    self.mode = SelectionMode::Hovering;
+                }
+                self.hovered_handle = self
+                    .selection
+                    .and_then(|sel| Self::hit_test_handle(sel, pos));
+                SelectionAction::Redraw
+            }
+            SelectionMode::Moving { .. } | SelectionMode::Resizing { .. } => {
+                self.mode = SelectionMode::Selected;
+                self.hovered_handle = self
+                    .selection
+                    .and_then(|sel| Self::hit_test_handle(sel, pos));
+                SelectionAction::Redraw
+            }
+            _ => SelectionAction::None,
+        }
+    }
+
+    /// Handle Escape or Right-Click:
+    /// - If a selection is active -> clear back to `Hovering` (Snipaste muscle memory!)
+    /// - If already hovering -> exit capture.
+    pub fn on_cancel(&mut self) -> SelectionAction {
+        match self.mode {
+            SelectionMode::Hovering => SelectionAction::ExitCapture,
+            _ => {
+                self.selection = None;
+                self.hovered_handle = None;
+                self.mode = SelectionMode::Hovering;
+                SelectionAction::Redraw
+            }
+        }
+    }
+
+    /// Keyboard precision nudge (`dx`, `dy` in steps of 1):
+    /// - `resize == false`: moves selection (or moves cursor in `Hovering` mode).
+    /// - `resize == true`: adjusts selection width/height from bottom/right edge.
+    /// - `step_points`: `1.0` for 1pt, `1.0 / scale` for 1 physical pixel, `10.0` for fast jump.
+    pub fn nudge(&mut self, dx: i32, dy: i32, resize: bool, step_points: f64) -> SelectionAction {
+        let sx = dx as f64 * step_points;
+        let sy = dy as f64 * step_points;
+        if let Some(sel) = self.selection {
+            let next = if resize {
+                let min_step = 1.0 / self.scale_factor;
+                Rect2f::new(
+                    sel.x,
+                    sel.y,
+                    (sel.width + sx).max(min_step),
+                    (sel.height + sy).max(min_step),
+                )
+                .clamp_inside(self.display_bounds)
+            } else {
+                sel.translate(sx, sy).clamp_inside(self.display_bounds)
+            };
+            self.selection = Some(next.snap_to_pixel_grid(self.scale_factor));
+            SelectionAction::Redraw
+        } else {
+            self.cursor = self.clamp_point(Point2f::new(self.cursor.x + sx, self.cursor.y + sy));
+            SelectionAction::Redraw
+        }
+    }
+
+    /// Immediately select the entire display (`Cmd+A`).
+    pub fn select_all(&mut self) -> SelectionAction {
+        self.selection = Some(self.display_bounds);
+        self.mode = SelectionMode::Selected;
+        SelectionAction::Redraw
+    }
+
+    /// Compute resized rectangle with seamless flipping when dragged past the opposite edge.
+    fn apply_resize(handle: ResizeHandle, init: Rect2f, cursor: Point2f) -> Rect2f {
+        let (x0, x1) = match handle {
+            ResizeHandle::TopLeft | ResizeHandle::Left | ResizeHandle::BottomLeft => {
+                (cursor.x, init.right())
+            }
+            ResizeHandle::TopRight | ResizeHandle::Right | ResizeHandle::BottomRight => {
+                (init.left(), cursor.x)
+            }
+            ResizeHandle::Top | ResizeHandle::Bottom => (init.left(), init.right()),
+        };
+        let (y0, y1) = match handle {
+            ResizeHandle::TopLeft | ResizeHandle::Top | ResizeHandle::TopRight => {
+                (cursor.y, init.bottom())
+            }
+            ResizeHandle::BottomLeft | ResizeHandle::Bottom | ResizeHandle::BottomRight => {
+                (init.top(), cursor.y)
+            }
+            ResizeHandle::Left | ResizeHandle::Right => (init.top(), init.bottom()),
+        };
+        Rect2f::from_points(Point2f::new(x0, y0), Point2f::new(x1, y1))
+    }
+
+    #[inline]
+    fn clamp_point(&self, p: Point2f) -> Point2f {
+        Point2f::new(
+            p.x.clamp(self.display_bounds.left(), self.display_bounds.right()),
+            p.y.clamp(self.display_bounds.top(), self.display_bounds.bottom()),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bounds() -> Rect2f {
+        Rect2f::new(0.0, 0.0, 1280.0, 832.0)
+    }
+
+    #[test]
+    fn click_commits_smart_candidate_and_cancel_clears_then_exits() {
+        let mut st = SelectionState::new(bounds(), 2.0, Point2f::new(100.0, 100.0));
+        let smart = Rect2f::new(50.0, 60.0, 300.0, 200.0);
+        st.set_smart_candidate(Some(smart));
+
+        st.on_mouse_down(Point2f::new(100.0, 100.0), 1);
+        st.on_mouse_up(Point2f::new(101.0, 101.0));
+        assert_eq!(st.mode, SelectionMode::Selected);
+        assert_eq!(st.selection, Some(smart));
+        assert!(st.show_toolbar());
+
+        // First cancel clears selection back to Hovering.
+        assert_eq!(st.on_cancel(), SelectionAction::Redraw);
+        assert_eq!(st.mode, SelectionMode::Hovering);
+        assert_eq!(st.selection, None);
+
+        // Second cancel exits capture.
+        assert_eq!(st.on_cancel(), SelectionAction::ExitCapture);
+    }
+
+    #[test]
+    fn resize_flips_cleanly_past_opposite_edge() {
+        let mut st = SelectionState::new(bounds(), 2.0, Point2f::new(200.0, 200.0));
+        st.selection = Some(Rect2f::new(200.0, 200.0, 100.0, 100.0));
+        st.mode = SelectionMode::Selected;
+
+        // Grab BottomRight handle at (300, 300) and drag past TopLeft to (150, 140).
+        st.on_mouse_down(Point2f::new(300.0, 300.0), 1);
+        st.on_mouse_move(Point2f::new(150.0, 140.0), false);
+        st.on_mouse_up(Point2f::new(150.0, 140.0));
+
+        assert_eq!(st.selection, Some(Rect2f::new(150.0, 140.0, 50.0, 60.0)));
+    }
+
+    #[test]
+    fn physical_pixel_nudge_on_retina_2x() {
+        let mut st = SelectionState::new(bounds(), 2.0, Point2f::new(100.0, 100.0));
+        st.selection = Some(Rect2f::new(100.0, 100.0, 200.0, 150.0));
+        st.mode = SelectionMode::Selected;
+
+        // 1 physical pixel = 0.5pt at 2x Retina.
+        st.nudge(1, 0, false, 0.5);
+        assert_eq!(st.selection, Some(Rect2f::new(100.5, 100.0, 200.0, 150.0)));
+
+        // Resize height by +2pt.
+        st.nudge(0, 2, true, 1.0);
+        assert_eq!(st.selection, Some(Rect2f::new(100.5, 100.0, 200.0, 152.0)));
+    }
+
+    #[test]
+    fn double_click_inside_selection_triggers_quick_copy() {
+        let mut st = SelectionState::new(bounds(), 2.0, Point2f::new(150.0, 150.0));
+        st.selection = Some(Rect2f::new(100.0, 100.0, 200.0, 150.0));
+        st.mode = SelectionMode::Selected;
+        assert_eq!(
+            st.on_mouse_down(Point2f::new(150.0, 150.0), 2),
+            SelectionAction::QuickCopy
+        );
+    }
+}
