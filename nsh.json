@@ -15,6 +15,7 @@
   },
   "capabilities": {
     "application": true,
+    "clipboard": true,
     "picker": true,
     "windows": {
       "overlay": true,
