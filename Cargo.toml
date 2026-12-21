@@ -27,14 +27,9 @@ nsh-platform-macos = { version = "0.10.1", default-features = false, features = 
 axuielement = "0.11"
 screencapturekit = { version = "12", features = ["macos_14_0"] }
 xcap = { version = "0.10", default-features = false }
-objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSURL", "NSValue", "NSNotification"] }
-objc2-app-kit = { version = "0.3.2", features = ["NSApplication", "NSColor", "NSCursor", "NSEvent", "NSGraphicsContext", "NSMenu", "NSMenuItem", "NSPanel", "NSPasteboard", "NSScreen", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace", "NSResponder", "NSBezierPath", "NSFont", "NSAttributedString", "NSStringDrawing"] }
-objc2-core-foundation = { version = "0.3.2", features = ["CFArray", "CFBase", "CFData", "CFDictionary", "CFNumber", "CFString", "CFURL", "CFCGTypes"] }
-objc2-core-graphics = { version = "0.3.2", features = ["CGColor", "CGColorSpace", "CGContext", "CGDataProvider", "CGDirectDisplay", "CGGeometry", "CGImage", "CGWindow", "CGWindowLevel", "CGEvent"] }
-objc2-screen-capture-kit = { version = "0.3.2", features = ["SCStream", "SCScreenshotManager", "SCShareableContent", "block2", "objc2-core-foundation", "objc2-core-graphics"] }
-block2 = "0.6.2"
-dispatch2 = "0.3.1"
+objc2-foundation = { version = "0.3.2", features = ["NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3.2", features = ["NSWorkspace"] }
+objc2-core-graphics = { version = "0.3.2", features = ["CGEvent", "CGEventTypes", "CGWindow"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows = { version = "0.10.1", default-features = false, features = ["svg"] }

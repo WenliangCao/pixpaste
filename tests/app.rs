@@ -232,11 +232,3 @@ fn pinning_a_region_leaves_it_where_it_was() {
         .unwrap();
     assert_eq!(window_frame(&mut app, &id), (40.0, 30.0, 220.0, 140.0));
 }
-
-#[cfg(target_os = "macos")]
-#[test]
-fn macos_window_enumeration_excludes_self() {
-    let my_pid = std::process::id() as i32;
-    let windows = nsh_app_pixpaste::platform::macos::windows::enumerate_visible_windows();
-    assert!(windows.iter().all(|w| w.owner_pid != my_pid));
-}

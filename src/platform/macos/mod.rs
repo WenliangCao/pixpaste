@@ -4,13 +4,14 @@
 mod accessibility;
 mod capture;
 mod permissions;
-pub mod windows;
+mod windows;
 
 use std::time::Instant;
 
 use objc2_core_graphics::CGEvent;
 use pixpaste_core::Point2f;
 use pixpaste_core::platform::CaptureMetrics;
+use screencapturekit::shareable_content::SCShareableContent;
 
 pub use accessibility::AxProbeWorker;
 pub use permissions::{
@@ -20,16 +21,30 @@ pub use permissions::{
 
 use super::Screens;
 
-/// Freezes every display and lists the visible windows.
+/// Freezes every display and lists the visible windows of other apps.
 pub fn capture_screens() -> Result<Screens, String> {
     let started = Instant::now();
-    let windows = windows::enumerate_visible_windows();
+    // Two services answer; neither needs to wait for the other.
+    let (content, order) = std::thread::scope(|scope| {
+        let order = scope.spawn(windows::stacking_order);
+        let content = SCShareableContent::create()
+            .with_on_screen_windows_only(true)
+            .with_exclude_desktop_windows(true)
+            .get();
+        (content, order.join().unwrap_or_default())
+    });
+    let content = content.map_err(|e| e.to_string())?;
+    let windows = content.snapshot().map_or_else(Vec::new, |snapshot| {
+        windows::candidates(&snapshot, &order, std::process::id() as i32)
+    });
     let window_enum_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let (displays, capture_ms) = capture::capture_all_displays()?;
+
+    let started = Instant::now();
+    let displays = capture::capture_displays(&content)?;
     Ok(Screens {
         metrics: CaptureMetrics {
             display_count: displays.len(),
-            capture_ms,
+            capture_ms: started.elapsed().as_secs_f64() * 1000.0,
             window_enum_ms,
         },
         displays,

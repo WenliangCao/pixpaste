@@ -222,7 +222,7 @@ fn run_macos_reclaim_benchmark() -> std::process::ExitCode {
     };
 
     sample_footprint("1. Baseline (before capture)");
-    for i in 0..5 {
+    for i in 0..15 {
         let session = match CaptureSession::capture(false) {
             Ok(s) => s,
             Err(e) => {
@@ -234,9 +234,13 @@ fn run_macos_reclaim_benchmark() -> std::process::ExitCode {
         if i == 0 {
             sample_footprint("2. Active (frozen 2940x1912 pixels + edge index)");
         }
+        drop(session);
+        // Flat from one sample to the next: nothing of a closed capture is kept.
+        if i % 5 == 4 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            sample_footprint(&format!("3. After {} captures, all closed", i + 1));
+        }
     }
-    std::thread::sleep(std::time::Duration::from_millis(250));
-    sample_footprint("3. After 5 captures cleared (reclaimed)");
     std::process::ExitCode::SUCCESS
 }
 

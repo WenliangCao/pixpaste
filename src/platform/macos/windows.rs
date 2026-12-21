@@ -7,25 +7,7 @@ use std::collections::HashMap;
 
 use pixpaste_core::detect::WindowCandidate;
 use pixpaste_core::geometry::Rect2f;
-use screencapturekit::shareable_content::{ContentSnapshot, SCShareableContent};
-
-/// Snapshot all visible on-screen windows front-to-back in global top-left logical coordinates,
-/// excluding Pixpaste's own process and non-visible helper windows.
-pub fn enumerate_visible_windows() -> Vec<WindowCandidate> {
-    let snapshot = SCShareableContent::create()
-        .with_on_screen_windows_only(true)
-        .with_exclude_desktop_windows(true)
-        .get()
-        .map(|content| content.snapshot());
-    match snapshot {
-        Ok(Some(snapshot)) => candidates(&snapshot, &stacking_order(), std::process::id() as i32),
-        Ok(None) => Vec::new(),
-        Err(e) => {
-            log::warn!("Window list unavailable: {e}");
-            Vec::new()
-        }
-    }
-}
+use screencapturekit::shareable_content::ContentSnapshot;
 
 /// Window ids from the frontmost to the backmost.
 pub fn stacking_order() -> Vec<u32> {
