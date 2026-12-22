@@ -42,6 +42,7 @@ Pixpaste/
     ├── lib.rs                  # NSH root, tray, global hotkeys, capabilities
     ├── state.rs                # Reactive AppStore: capture and pin window lifecycle, export
     ├── session.rs              # CaptureSession: frozen displays and windows, crop, pin
+    ├── update.rs               # Check, download (patch or whole app), install and restart, with `nsh-updater`
     ├── platform/macos/         # Capture, window list, Accessibility probe, permissions
     ├── ui/                     # App-owned NSH Design System styled components
     └── screens/                # Capture overlay + floating toolbar, Pin windows, Settings window

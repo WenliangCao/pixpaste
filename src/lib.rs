@@ -6,6 +6,7 @@ pub mod screens;
 pub mod session;
 pub mod state;
 pub mod ui;
+pub mod update;
 
 use nsh_core::JsonValue;
 use nsh_core::access::Capabilities;
@@ -19,6 +20,7 @@ use nsh_core::prelude::*;
 use crate::state::AppStore;
 use crate::ui::icon::{TRAY_ICON_SVG, svg_data_uri};
 use crate::ui::shortcut_label;
+use crate::update::UpdateState;
 
 /// NSH native module registration (`nsh.json` `"rust"`).
 #[native_module("pixpaste/native")]
@@ -49,6 +51,10 @@ pub fn App() -> impl IntoElement {
         std::thread::spawn(platform::prepare_capture);
     }
 
+    store
+        .updater
+        .check_daily(move || store.config.with_untracked(|c| c.auto_check_updates));
+
     let tray_icon_uri = svg_data_uri(TRAY_ICON_SVG);
 
     // Reactive menu bar tray: updates shortcut label and active pin count cleanly.
@@ -72,6 +78,17 @@ pub fn App() -> impl IntoElement {
             items.push(MenuItem::separator());
         }
 
+        if matches!(
+            store.updater.state.get(),
+            UpdateState::Found { .. } | UpdateState::Ready
+        ) {
+            let version = store.updater.new_version.with(|v| v.version.clone());
+            items.push(
+                MenuItem::new(format!("更新到 {version}…")).on_select(move || {
+                    store.open_settings();
+                }),
+            );
+        }
         items.push(MenuItem::new("偏好设置…").on_select(move || {
             store.open_settings();
         }));

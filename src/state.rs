@@ -25,6 +25,7 @@ use pixpaste_core::platform::PermissionStatus;
 use crate::platform;
 use crate::screens;
 use crate::session::{CaptureSession, CapturedDisplay, Mosaic, PinImageData, default_save_dir};
+use crate::update::Updater;
 
 const CONFIG_STORAGE_KEY: &str = "pixpaste.config.v1";
 
@@ -83,6 +84,7 @@ pub struct AppStore {
     /// What went wrong last, until the next capture or change of a setting.
     pub last_error: Signal<Option<SharedString>>,
     pub pin_count: Signal<usize>,
+    pub updater: Updater,
     active_overlay: Signal<Option<ActiveOverlay>>,
     active_pins: Signal<Vec<ActivePin>>,
     /// The latest registration of the capture shortcut; earlier ones answer late.
@@ -104,6 +106,7 @@ impl AppStore {
             launch_at_login_enabled: signal(false),
             last_error: signal(None),
             pin_count: signal(0),
+            updater: Updater::new(),
             active_overlay: signal(None),
             active_pins: signal(Vec::new()),
             shortcut_attempt: signal(0),
@@ -153,6 +156,27 @@ impl AppStore {
             }
             self.launch_at_login_enabled.set(launch_at_login().await);
         });
+    }
+
+    /// Look for a newer version now.
+    pub fn check_for_update(self) {
+        self.last_error.set(None);
+        self.updater
+            .check(move |e| self.report_error(format!("检查更新失败: {e}")));
+    }
+
+    /// Download the version found.
+    pub fn download_update(self) {
+        self.last_error.set(None);
+        self.updater
+            .download(move |e| self.report_error(format!("下载更新失败: {e}")));
+    }
+
+    /// Install the downloaded version and restart into it.
+    pub fn install_update(self) {
+        self.last_error.set(None);
+        self.updater
+            .install_and_restart(move |e| self.report_error(format!("安装更新失败: {e}")));
     }
 
     /// Open folder picker to set the default save directory.

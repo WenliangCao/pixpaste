@@ -4,15 +4,16 @@
 
 Pixpaste 是 macOS 上的截图与贴图工具：截下屏幕，再把截图贴在屏幕上。它常驻菜单栏，用 Rust 和 [Native Shell（NSH）](https://nsh.dev) 写成，界面为中文。
 
-[下载最新版本](https://github.com/WenliangCao/pixpaste/releases/latest) · [0.2.0 更新内容](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.0)
+[下载最新版本](https://github.com/WenliangCao/pixpaste/releases/latest) · [0.2.1 更新内容](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.1)
 
 ## 安装
 
 需要 macOS 14 或更高版本，以及 Apple 芯片的 Mac。
 
-1. 下载 `Pixpaste-0.2.0-macos-arm64.zip`，解压后把 `Pixpaste.app` 拖进「应用程序」。
-2. 应用使用开发证书签名，尚未经 Apple 公证。如果 macOS 阻止打开，请到 `系统设置 → 隐私与安全性` 选择仍要打开。
-3. 首次截图时授予「屏幕录制」权限，然后重新打开 Pixpaste。「辅助功能」权限是可选的，授予后还能识别单个控件。
+1. 从[最新版本](https://github.com/WenliangCao/pixpaste/releases/latest)下载 `Pixpaste-<版本号>.dmg`，打开后把 Pixpaste 拖进「应用程序」。
+2. 首次截图时授予「屏幕录制」权限，然后重新打开 Pixpaste。「辅助功能」权限是可选的，授予后还能识别单个控件。
+
+Pixpaste 每天检查一次新版本。在 `偏好设置 → 通用` 里更新，只下载有变化的部分。
 
 Pixpaste 没有 Dock 图标，启动时也没有窗口。再次打开应用会显示偏好设置。
 
@@ -73,11 +74,6 @@ Pixpaste 没有 Dock 图标，启动时也没有窗口。再次打开应用会�
 | 创建贴图 | 43 ms | **34 ms** |
 | 刚启动时的内存 | **15 MB** | 39 MB |
 | 连续截图 20 次、静置 30 秒后的内存 | **51 MB** | 143 MB |
-
-## 已知限制
-
-- 只在 macOS 27、单显示器上实机用过。多显示器、混合缩放比例和更早的 macOS 尚未在实机上验证。
-- Snipaste 的默认快捷键也是 `F1`，同时运行时请改掉其中一个。
 
 ## 构建
 

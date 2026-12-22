@@ -110,6 +110,8 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 | Select popup open/close (save format, save behavior) | `nsh_base::select()` popup fades in and rises 4pt (`BASE` 220ms), fades out (`INSTANT` 120ms) | Instant show/hide |
 | Permission status badge refresh (Missing ↔ Granted) | Color & label transition (`BASE` 220ms) | Instant swap |
 | Buttons (Open System Settings, Choose Folder, Reset Defaults) | Hover wash and press scale `0.96`, `INSTANT` (120ms) | Color change only |
+| An update goes from one step to the next (check, found, downloading, ready) | What the step shows comes in with `Motion::rise()` (`BASE` 220ms), what it replaces goes at once | Instant swap |
+| Download percentage counts up | **No animation (deliberate)** — the number is the feedback | N/A |
 
 ### C. Pinned Image Window (`src/screens/pin_window.rs`)
 

@@ -46,6 +46,22 @@ pgrep -fl 'Pixpaste.app/Contents/MacOS/Pixpaste'
 - 打包必须用开发证书签名，不要用 `--sign -`。临时签名每次打包都会变，之前的授权随之失效，而系统设置里的开关仍显示为打开。
 - 默认快捷键是 `F1`，与 Snipaste 相同，两个应用同时运行时可能冲突。
 
+## 发布
+
+1. 改版本号：`nsh.json`（`version` 和 `build`）、`Cargo.toml`、`crates/pixpaste-core/Cargo.toml`，合并到 `main`。
+2. 写一份更新内容（纯文本，几行，原样显示在应用里），运行：
+
+   ```bash
+   scripts/release.sh 更新内容.txt
+   ```
+
+   它用 Developer ID 签名、送 Apple 公证，在 `dist/` 生成 DMG、更新包、从上一版来的补丁和签过名的 `latest.json`。加 `--dry-run` 只签名不公证。
+3. 把 `dist/` 里的全部文件传到 GitHub Release `v<版本号>`。应用从最新的正式 Release 读取 `latest.json`，少传一个就无法更新。
+
+- 公证凭据存在钥匙串，配置名 `pixpaste`，由用户自己用 `xcrun notarytool store-credentials pixpaste` 存入。
+- 更新签名的私钥是 `~/.config/pixpaste/update.secret`，不得放进仓库，也不能丢：丢了以后，已安装的应用不再接受任何更新。
+- Release 说明不写「已知问题」。
+
 ## 已知欠账
 
 修完一项删一项，不得新增：

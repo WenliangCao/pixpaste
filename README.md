@@ -4,15 +4,16 @@ English | [简体中文](README.zh-CN.md)
 
 Pixpaste takes screenshots on macOS and pins them on the screen. It lives in the menu bar, and is written in Rust with [Native Shell (NSH)](https://nsh.dev). The interface is in Chinese.
 
-[Download the latest release](https://github.com/WenliangCao/pixpaste/releases/latest) · [Changes in 0.2.0](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.0)
+[Download the latest release](https://github.com/WenliangCao/pixpaste/releases/latest) · [Changes in 0.2.1](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.1)
 
 ## Install
 
 Needs macOS 14 or later and a Mac with Apple silicon.
 
-1. Download `Pixpaste-0.2.0-macos-arm64.zip`, unzip it and drag `Pixpaste.app` to Applications.
-2. The app is signed with a development certificate and not notarized by Apple. If macOS blocks it, choose to open it anyway in `System Settings → Privacy & Security`.
-3. Grant Screen Recording when you take the first screenshot, then open Pixpaste again. Accessibility is optional: with it, single controls are detected too.
+1. Download `Pixpaste-<version>.dmg` from the [latest release](https://github.com/WenliangCao/pixpaste/releases/latest), open it and drag Pixpaste to Applications.
+2. Grant Screen Recording when you take the first screenshot, then open Pixpaste again. Accessibility is optional: with it, single controls are detected too.
+
+Pixpaste looks for new versions once a day. Update in `偏好设置 → 通用`; only what changed is downloaded.
 
 Pixpaste has no Dock icon and no window at launch. Open the app again to show its preferences.
 
@@ -73,11 +74,6 @@ Medians on one Mac (Apple M5, macOS 27.4, 2940×1912, 60 Hz), measured on 2026-1
 | Create a pin | 43 ms | **34 ms** |
 | Memory, just launched | **15 MB** | 39 MB |
 | Memory, 30 s after 20 captures | **51 MB** | 143 MB |
-
-## Known limits
-
-- Tried on macOS 27 with one display. Several displays, mixed scales and older versions of macOS have not been tried on real machines.
-- Snipaste uses `F1` too. Change one of them if both run.
 
 ## Build
 
