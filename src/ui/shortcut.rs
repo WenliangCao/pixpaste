@@ -112,7 +112,6 @@ pub fn shortcut_field(
             }
         })
         .bg(move || ui_tokens().surface)
-        .cursor_pointer()
         .transition_colors()
         .duration(Motion::INSTANT)
         .hover(|s| s.bg(move || ui_tokens().secondary))

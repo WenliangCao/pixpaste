@@ -15,7 +15,6 @@ pub fn switch_control(
         .accessibility_label(accessibility_label)
         .checked(checked)
         .on_change(move |v: &bool| on_change(*v))
-        .cursor_pointer()
         .focus_visible(|s| {
             s.rounded_full()
                 .outline(px(2.0))

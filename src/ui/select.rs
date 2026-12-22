@@ -62,7 +62,6 @@ pub fn select_field(
                 .border_1()
                 .border_color(move || ui_tokens().border)
                 .bg(move || ui_tokens().surface)
-                .cursor_pointer()
                 .transition_colors()
                 .duration(Motion::INSTANT)
                 .hover(|s| s.bg(move || ui_tokens().secondary))
