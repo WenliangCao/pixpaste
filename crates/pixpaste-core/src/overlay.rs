@@ -20,6 +20,8 @@ pub struct OverlayState {
     detector: DisplayDetector,
     candidates: Vec<DetectionCandidate>,
     chosen: usize,
+    /// Whether the user chose it, rather than it being the one suggested first.
+    picked: bool,
     /// Whether the pointer is over this display.
     pointer_inside: bool,
     /// Whether a drag in the selection covers an area with a mosaic.
@@ -38,6 +40,7 @@ impl OverlayState {
             detector: DisplayDetector::new(display, windows, None),
             candidates: Vec::new(),
             chosen: 0,
+            picked: false,
             mosaic_tool: false,
             mosaic_drag: None,
         }
@@ -47,6 +50,8 @@ impl OverlayState {
     /// with the next [`Self::refresh_candidates`].
     pub fn set_windows(&mut self, windows: &[WindowCandidate]) {
         self.detector.set_windows(windows);
+        // What was suggested without them no longer counts.
+        self.candidates.clear();
     }
 
     pub fn mosaic_tool(&self) -> bool {
@@ -138,6 +143,7 @@ impl OverlayState {
         if !inside {
             self.candidates.clear();
             self.chosen = 0;
+            self.picked = false;
             self.selection.set_smart_candidate(None);
         }
     }
@@ -152,7 +158,9 @@ impl OverlayState {
     }
 
     /// Looks up the candidates under the pointer again. The one in use stays chosen while
-    /// the pointer is still inside it; otherwise the innermost is.
+    /// the pointer is still inside it; otherwise the window is, or the innermost one
+    /// where there is no window. The whole display, which the pointer never leaves, stays
+    /// only if the user picked it.
     pub fn refresh_candidates(
         &mut self,
         accessibility: &[(Rect2f, Option<String>)],
@@ -162,15 +170,24 @@ impl OverlayState {
         if !self.is_hovering() || !self.pointer_inside {
             return;
         }
-        let previous = self.candidate().map(|c| c.rect);
+        let previous = self
+            .candidate()
+            .filter(|c| self.picked || c.source != CandidateSource::Display)
+            .map(|c| c.rect);
         self.candidates =
             self.detector
                 .query(self.selection.cursor, accessibility, Some(pixels), config);
-        self.chosen = previous
-            .and_then(|rect| {
+        let kept = previous.and_then(|rect| {
+            self.candidates
+                .iter()
+                .position(|c| c.rect.approx_eq(rect, SAME_CANDIDATE))
+        });
+        self.picked &= kept.is_some();
+        self.chosen = kept
+            .or_else(|| {
                 self.candidates
                     .iter()
-                    .position(|c| c.rect.approx_eq(rect, SAME_CANDIDATE))
+                    .position(|c| c.source == CandidateSource::Window)
             })
             .unwrap_or(0);
         self.suggest_chosen();
@@ -181,6 +198,7 @@ impl OverlayState {
         if self.is_hovering() && !self.candidates.is_empty() {
             let count = self.candidates.len() as isize;
             self.chosen = (self.chosen as isize + by).rem_euclid(count) as usize;
+            self.picked = true;
             self.suggest_chosen();
         }
     }
@@ -273,6 +291,52 @@ mod tests {
         assert!(!overlay.shows_magnifier());
         refresh(&mut overlay);
         assert_eq!(overlay.size_label(), None);
+    }
+
+    #[test]
+    fn a_window_is_suggested_after_the_display_was_for_want_of_one() {
+        let bounds = Rect2f::new(0.0, 0.0, 200.0, 100.0);
+        let display = DisplayInfo {
+            id: 1,
+            name: "Main".to_owned(),
+            bounds,
+            scale_factor: 2.0,
+            pixel_width: 400,
+            pixel_height: 200,
+            is_primary: true,
+        };
+        let image = RgbaImage::new(400, 200, vec![255; 400 * 200 * 4]).unwrap();
+        let hover = |o: &mut OverlayState, x: f64, y: f64| {
+            o.selection.on_mouse_move(Point2f::new(x, y), false);
+            o.refresh_candidates(&[], &image.as_buffer(), DetectionConfig::default());
+            o.selection.active_rect()
+        };
+        let frame = Rect2f::new(20.0, 10.0, 100.0, 60.0);
+
+        // The windows are listed only after the picture shows.
+        let mut overlay = OverlayState::new(display, &[], Point2f::new(50.0, 40.0));
+        assert_eq!(hover(&mut overlay, 50.0, 40.0), Some(bounds));
+        overlay.set_windows(&[window("App", frame)]);
+        assert_eq!(hover(&mut overlay, 50.0, 40.0), Some(frame));
+
+        // The window comes before what is in it, and stays while the pointer is inside.
+        let mut overlay = OverlayState::new(overlay.display().clone(), &[], Point2f::default());
+        let element = [(Rect2f::new(40.0, 30.0, 30.0, 20.0), None)];
+        let hover_element = |o: &mut OverlayState, x: f64, y: f64| {
+            o.selection.on_mouse_move(Point2f::new(x, y), false);
+            o.refresh_candidates(&element, &image.as_buffer(), DetectionConfig::default());
+            o.selection.active_rect()
+        };
+        assert_eq!(hover_element(&mut overlay, 50.0, 40.0), Some(element[0].0));
+        overlay.set_windows(&[window("App", frame)]);
+        assert_eq!(hover_element(&mut overlay, 50.0, 40.0), Some(frame));
+        assert_eq!(hover_element(&mut overlay, 52.0, 41.0), Some(frame));
+
+        // Out to the desktop and back in.
+        assert_eq!(hover_element(&mut overlay, 180.0, 90.0), Some(bounds));
+        assert_eq!(hover_element(&mut overlay, 50.0, 40.0), Some(frame));
+        assert_eq!(hover(&mut overlay, 180.0, 90.0), Some(bounds));
+        assert_eq!(hover(&mut overlay, 50.0, 40.0), Some(frame));
     }
 
     #[test]

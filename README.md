@@ -11,7 +11,7 @@ Designed as a modern, open, first-principles alternative to Snipaste — preserv
   1. **Tier 1 (Windows)**: front-to-back window list with occlusion solving.
   2. **Tier 2 (Accessibility UI Elements)**: Optional coalesced background-thread `AXUIElement` ancestor probe (never stalls 120Hz cursor tracking).
   3. **Tier 3 (Pure-Rust Visual Boundary Detector)**: Summed-Area Table (Integral Image) O(1) continuous-border detector (`~54 µs/query`) with 1px full-resolution edge snapping for cards, images, modals, buttons, and web/canvas regions.
-  - Press `Tab` / `Shift+Tab` or scroll wheel while hovering to smoothly step across the candidate hierarchy (`Element ↔ Region ↔ Window ↔ Display`).
+  - The window under the pointer is suggested first. Press `Tab` / `Shift+Tab` or scroll wheel while hovering to smoothly step across the candidate hierarchy (`Element ↔ Region ↔ Window ↔ Display`).
 - **Precision Manual Selection & Pixel Magnifier**:
   - Click-and-drag selection (`Shift` for 1:1 square), move interior, 8-handle resize with seamless edge flipping.
   - 13×9 nearest-neighbor physical pixel magnifier (loupe) with live `X, Y`, `W × H`, and `#RRGGBB` / `RGB` color readout (`C` to copy color, `Shift` toggles format).
