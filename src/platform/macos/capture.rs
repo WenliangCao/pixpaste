@@ -169,22 +169,15 @@ fn is_primary(display: &SCDisplay) -> bool {
 }
 
 fn freeze_display(index: usize, display: &SCDisplay) -> Result<(DisplayInfo, CGImage), String> {
-    let filter = SCContentFilter::create()
-        .with_display(display)
-        .with_excluding_windows(&[])
-        .build()
-        .map_err(|e| e.to_string())?;
     let frame = display.frame();
-    let scale = f64::from(filter.point_pixel_scale()).max(1.0);
-    let pixels = |points: f64| (points * scale).round() as u32;
-    let config = SCStreamConfiguration::new()
-        .with_width(pixels(frame.size.width))
-        .with_height(pixels(frame.size.height))
-        .with_shows_cursor(false)
-        // Whatever the display's own color space is; converting the image later is slower.
-        .with_color_space_name(color_space::SRGB)
-        .map_err(|e| e.to_string())?;
-    let image = SCScreenshotManager::capture_image(&filter, &config).map_err(|e| e.to_string())?;
+    // As the screen shows it: a content filter leaves the shadows of windows out, whatever
+    // `ignoreShadowsDisplay` says, so overlapping windows run together. It is slower too.
+    let image = SCScreenshotManager::capture_image_in_rect(frame).or_else(|e| {
+        log::info!("Capturing display {} without shadows: {e}", index + 1);
+        freeze_with_filter(display)
+    })?;
+    let scale = (image.width() as f64 / frame.size.width).max(1.0);
+
     let is_primary = is_primary(display);
     let info = DisplayInfo {
         id: display.display_id(),
@@ -205,4 +198,24 @@ fn freeze_display(index: usize, display: &SCDisplay) -> Result<(DisplayInfo, CGI
         is_primary,
     };
     Ok((info, image))
+}
+
+/// The picture of `display` before macOS 15.2.
+fn freeze_with_filter(display: &SCDisplay) -> Result<CGImage, String> {
+    let filter = SCContentFilter::create()
+        .with_display(display)
+        .with_excluding_windows(&[])
+        .build()
+        .map_err(|e| e.to_string())?;
+    let size = display.frame().size;
+    let scale = f64::from(filter.point_pixel_scale()).max(1.0);
+    let pixels = |points: f64| (points * scale).round() as u32;
+    let config = SCStreamConfiguration::new()
+        .with_width(pixels(size.width))
+        .with_height(pixels(size.height))
+        .with_shows_cursor(false)
+        // Whatever the display's own color space is; converting the image later is slower.
+        .with_color_space_name(color_space::SRGB)
+        .map_err(|e| e.to_string())?;
+    SCScreenshotManager::capture_image(&filter, &config).map_err(|e| e.to_string())
 }
