@@ -5,7 +5,7 @@ use nsh_base::{button, toggle};
 use nsh_core::prelude::*;
 
 use super::icon::{IconName, IconSize, icon};
-use super::tokens::{Motion, ui_tokens};
+use super::tokens::{Motion, TextSize, ui_tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -31,8 +31,8 @@ pub fn action_button(
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let (h, px_pad, text_sz) = match size {
-        ButtonSize::Sm => (px(28.0), px(10.0), px(12.0)),
-        ButtonSize::Md => (px(32.0), px(12.0), px(13.0)),
+        ButtonSize::Sm => (px(28.0), px(10.0), TextSize::SMALL),
+        ButtonSize::Md => (px(32.0), px(12.0), TextSize::BODY),
     };
 
     let fg_fn = move || match variant {
@@ -179,13 +179,13 @@ pub fn toolbar_toggle(
         .child(icon(ic, IconSize::Sm, fg_fn))
         .child(
             text(label)
-                .text_size(px(12.0))
+                .text_size(TextSize::SMALL)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(fg_fn),
         )
         .child(
             text(shortcut_hint)
-                .text_size(px(10.5))
+                .text_size(TextSize::SMALL)
                 .font_family("ui-monospace")
                 .text_color(hint_fn),
         )
@@ -250,13 +250,13 @@ pub fn toolbar_button(
         .child(icon(ic, IconSize::Sm, fg_fn))
         .child(
             text(label)
-                .text_size(px(12.0))
+                .text_size(TextSize::SMALL)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(fg_fn),
         )
         .child(
             text(shortcut_hint)
-                .text_size(px(10.5))
+                .text_size(TextSize::SMALL)
                 .font_family("ui-monospace")
                 .text_color(hint_fn),
         )

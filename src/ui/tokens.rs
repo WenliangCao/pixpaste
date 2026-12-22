@@ -29,6 +29,18 @@ impl Motion {
     }
 }
 
+/// The type scale, in points, per `DESIGN.md`. Nothing is set smaller than `SMALL`.
+pub struct TextSize;
+
+impl TextSize {
+    /// Toolbar and tab labels, readouts, badges, keycaps and the line under a setting.
+    pub const SMALL: Points = px(12.0);
+    /// Names of settings, section headings, values and standard buttons.
+    pub const BODY: Points = px(13.0);
+    /// The one headline of a dialog.
+    pub const TITLE: Points = px(15.0);
+}
+
 /// App-level semantic tokens extending `nsh_base::theme()`.
 #[derive(Clone, Copy)]
 pub struct UiTokens {

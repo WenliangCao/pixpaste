@@ -40,11 +40,15 @@ The capture overlay and pins lie over arbitrary pictures, so their tokens are th
 ## 3. Typography, Spacing & Radius Scale
 
 - **Typography**: System UI sans (`SF Pro` on macOS) for controls; system monospace (`SF Mono`, tabular numerals) for `W × H`, `X, Y`, `#RRGGBB`, and shortcut pills.
-  - Window section title: `13pt` SemiBold
-  - Setting label / primary control: `13pt` Medium
-  - Value or prerequisite under a setting: `11.5pt` Regular (`muted_foreground`). Settings have a name and a control, never a description
-  - Toolbar button label / HUD badge: `12pt` Medium
-  - Keycap / shortcut badge: `11pt` Monospace Medium
+  - The scale has three steps, `TextSize` in `src/ui/tokens.rs`. Screens never write a size of their own, and nothing is smaller than 12pt:
+
+  | Token | Size | Usage |
+  | --- | --- | --- |
+  | `SMALL` | `12pt` | Toolbar, tab and compact button labels (Medium), size badge and magnifier, status badges, keycaps and shortcut hints (monospace), the value or prerequisite under a setting (`muted_foreground`) |
+  | `BODY` | `13pt` | Setting names (Medium), section headings (SemiBold), select and shortcut values, standard buttons |
+  | `TITLE` | `15pt` | The headline of a dialog (SemiBold) |
+
+  - Settings have a name and a control, never a description
 - **Spacing**: 4pt base grid (`4 / 8 / 12 / 16 / 20 / 24pt`). Desktop preference rows: `12pt` horizontal padding, `10pt` vertical padding, `32pt` compact control height.
 - **Radii**:
   - Window cards / panels: `10pt` continuous

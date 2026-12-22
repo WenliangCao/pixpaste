@@ -6,7 +6,9 @@ use nsh_core::prelude::*;
 
 use crate::platform;
 use crate::state::AppStore;
-use crate::ui::{ButtonSize, ButtonVariant, IconName, IconSize, action_button, icon, ui_tokens};
+use crate::ui::{
+    ButtonSize, ButtonVariant, IconName, IconSize, TextSize, action_button, icon, ui_tokens,
+};
 
 pub fn permission_prompt_view(store: AppStore) -> impl IntoElement {
     view()
@@ -34,13 +36,13 @@ pub fn permission_prompt_view(store: AppStore) -> impl IntoElement {
                         .gap(px(2.0))
                         .child(
                             text("需要「屏幕录制」权限")
-                                .text_size(px(15.0))
+                                .text_size(TextSize::TITLE)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(move || ui_tokens().foreground),
                         )
                         .child(
                             text("在「系统设置 → 隐私与安全性 → 录屏与系统录音」中打开 Pixpaste，再点「重新打开」。")
-                                .text_size(px(12.0))
+                                .text_size(TextSize::SMALL)
                                 .text_color(move || ui_tokens().muted_foreground),
                         ),
                 ),

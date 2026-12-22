@@ -2,7 +2,7 @@
 
 use nsh_core::prelude::*;
 
-use super::tokens::{apply_floating_glass, ui_tokens};
+use super::tokens::{TextSize, apply_floating_glass, ui_tokens};
 
 /// Grouped macOS settings card container.
 pub fn card() -> View {
@@ -17,7 +17,7 @@ pub fn card() -> View {
 /// Section heading above a grouped card.
 pub fn section_header(title: impl IntoReactive<SharedString>) -> impl IntoElement {
     text(title)
-        .text_size(px(12.5))
+        .text_size(TextSize::BODY)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(move || ui_tokens().muted_foreground)
         .px(px(4.0))
@@ -55,7 +55,7 @@ pub fn setting_row_with(
                 .flex_1()
                 .child(
                     text(title)
-                        .text_size(px(13.0))
+                        .text_size(TextSize::BODY)
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || ui_tokens().foreground),
                 )
@@ -68,7 +68,7 @@ pub fn setting_row_with(
 pub fn detail_text(content: impl IntoReactive<SharedString>) -> impl IntoElement {
     text(content)
         .mt(px(2.0))
-        .text_size(px(11.5))
+        .text_size(TextSize::SMALL)
         .text_color(move || ui_tokens().muted_foreground)
 }
 

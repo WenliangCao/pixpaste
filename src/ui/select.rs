@@ -4,7 +4,7 @@ use nsh_base::{SelectEntry, SelectItem, select};
 use nsh_core::prelude::*;
 
 use super::icon::{IconName, IconSize, icon};
-use super::tokens::{Motion, ui_tokens};
+use super::tokens::{Motion, TextSize, ui_tokens};
 
 /// Controlled semantic dropdown select with styled trigger, popover surface, and item states.
 pub fn select_field(
@@ -39,7 +39,7 @@ pub fn select_field(
                 .gap_2()
                 .child(
                     text(item.title.clone())
-                        .text_size(px(12.5))
+                        .text_size(TextSize::BODY)
                         .text_color(move || ui_tokens().foreground),
                 )
         })
@@ -63,7 +63,7 @@ pub fn select_field(
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
                 .child(
                     text(selected_title)
-                        .text_size(px(12.5))
+                        .text_size(TextSize::BODY)
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || ui_tokens().foreground),
                 )

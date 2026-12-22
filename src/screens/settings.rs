@@ -12,9 +12,9 @@ use crate::platform;
 use crate::session::default_save_dir;
 use crate::state::{AppStore, ShortcutStatus};
 use crate::ui::{
-    BadgeTone, ButtonSize, ButtonVariant, IconName, IconSize, Motion, action_button, card,
-    detail_text, icon, kbd, section_header, select_field, separator, setting_row, setting_row_with,
-    shortcut_field, status_badge, switch_control, ui_tokens,
+    BadgeTone, ButtonSize, ButtonVariant, IconName, IconSize, Motion, TextSize, action_button,
+    card, detail_text, icon, kbd, section_header, select_field, separator, setting_row,
+    setting_row_with, shortcut_field, status_badge, switch_control, ui_tokens,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,7 +91,7 @@ pub fn settings_view(store: AppStore) -> impl IntoElement {
                 .child(
                     text(move || store.last_error.get().unwrap_or_default())
                         .flex_1()
-                        .text_size(px(12.0))
+                        .text_size(TextSize::SMALL)
                         .text_color(move || ui_tokens().destructive),
                 )
                 .child(action_button(
@@ -161,7 +161,7 @@ fn tab_bar(active: Signal<SettingsTab>) -> impl IntoElement {
                 }))
                 .child(
                     text(label)
-                        .text_size(px(12.0))
+                        .text_size(TextSize::SMALL)
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || {
                             if active.get() == tab_id {
@@ -498,7 +498,7 @@ fn key_hint(keys: &'static str, action: &'static str) -> impl IntoElement {
         .gap_2()
         .child(
             text(action)
-                .text_size(px(12.0))
+                .text_size(TextSize::SMALL)
                 .text_color(move || ui_tokens().foreground),
         )
         .child(kbd(keys))
