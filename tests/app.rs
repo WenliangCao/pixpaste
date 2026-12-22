@@ -1,5 +1,7 @@
 //! The real UI, headless, and the macOS window list.
 
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use nsh_app_pixpaste::session::{CaptureSession, CapturedDisplay, PinImageData};
@@ -127,6 +129,11 @@ fn a_pin_zooms_around_its_center_copies_and_closes() {
     app.wait_for("0 pins, error: None").unwrap();
 }
 
+thread_local! {
+    /// The frozen display of [`OverlayPreview`], as long as anything holds it.
+    static FROZEN: RefCell<Option<Weak<CapturedDisplay>>> = const { RefCell::new(None) };
+}
+
 const OVERLAY: &str = "label:截图选区";
 
 /// A frozen 400 x 300 pt Retina display with one 220 x 140 pt window at (40, 30), and the
@@ -159,9 +166,33 @@ fn OverlayPreview() -> impl IntoElement {
         layer: 0,
         alpha: 1.0,
     };
-    let session = CaptureSession::new(vec![display], vec![window], Default::default());
+    let session = CaptureSession::new(vec![display]);
+    FROZEN.with_borrow_mut(|f| *f = Some(Arc::downgrade(&session.displays[0])));
     store.open_overlay(session, Some(Point2f::new(100.0, 80.0)));
-    view().child(text(move || format!("error: {:?}", store.last_error.get())))
+    // They are listed only after the picture shows.
+    store.windows.set(vec![window]);
+    let held = signal(true);
+    view()
+        .child(text(move || format!("error: {:?}", store.last_error.get())))
+        .child(text(move || format!("pixels held: {}", held.get())))
+        .child(
+            view()
+                .label("look at the pixels")
+                .on_press(move |_: &PressEvent| {
+                    held.set(FROZEN.with_borrow(|f| f.as_ref().unwrap().strong_count() > 0));
+                })
+                .child(text("look")),
+        )
+}
+
+#[test]
+fn a_closed_capture_frees_its_frozen_pixels() {
+    let mut app = start_desktop::<OverlayPreview>();
+    app.wait_for(OVERLAY).unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone(OVERLAY, Duration::from_secs(2)).unwrap();
+    app.press("label:look at the pixels").unwrap();
+    app.wait_for("pixels held: false").unwrap();
 }
 
 #[test]

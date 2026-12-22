@@ -10,9 +10,11 @@ use nsh_core::desktop::WindowFrame;
 use nsh_core::element::desktop::{MenuItem, WindowRef, current_window, popup_menu};
 use nsh_core::element::{ImageSrc, WheelDelta};
 use nsh_core::prelude::*;
+use nsh_core::{TouchEvent, TouchPhase};
 use pixpaste_core::geometry::Point2f;
 use pixpaste_core::pin::{PinView, ScrollStep};
 
+use crate::platform;
 use crate::session::PinImageData;
 use crate::state::AppStore;
 use crate::ui::{Motion, focus_with_window, key_code, ui_tokens};
@@ -30,7 +32,7 @@ pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement 
     let source = ImageSrc::rgba(
         pin.image.width(),
         pin.image.height(),
-        pin.image.shared_pixels(),
+        pin.image.surface_pixels(),
     )
     .size(size(px(base.width as f32), px(base.height as f32)));
 
@@ -109,7 +111,14 @@ pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement 
         .size_full()
         .focusable(true)
         .capture_keys(KeyCapture::All)
-        .window_drag(true)
+        // On macOS NSH 0.10.1 moves such a window itself with every event, and zooms it on a
+        // double click without telling the app. There the system drags it instead.
+        .window_drag(cfg!(not(target_os = "macos")))
+        .on_touch(|e: &TouchEvent| {
+            if e.phase == TouchPhase::Start {
+                platform::drag_window_under_pointer();
+            }
+        })
         .label("贴图")
         .opacity(move || shown.with(|v| v.opacity() as f32))
         .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))

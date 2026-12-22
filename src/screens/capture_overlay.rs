@@ -16,7 +16,7 @@ use pixpaste_core::geometry::{
 };
 use pixpaste_core::{
     ColorFormat, CursorHint, DetectionConfig, MagnifierGrid, OverlayState, RgbColor,
-    SelectionAction, WindowCandidate,
+    SelectionAction,
 };
 use tokio::sync::watch;
 
@@ -44,11 +44,10 @@ const MAGNIFIER_WIDTH: f32 = MAGNIFIER_COLS as f32 * MAGNIFIER_CELL;
 const MAGNIFIER_GRID_HEIGHT: f32 = MAGNIFIER_ROWS as f32 * MAGNIFIER_CELL;
 const MAGNIFIER_FOOTER: f32 = 46.0;
 
-/// The overlay of one display. `pointer` and `windows` are in global points.
+/// The overlay of one display. `pointer` is in global points.
 pub fn capture_overlay_view(
     store: AppStore,
     display: Arc<CapturedDisplay>,
-    windows: &[WindowCandidate],
     pointer: Option<Point2f>,
 ) -> impl IntoElement + use<> {
     let info = &display.info;
@@ -57,7 +56,7 @@ pub fn capture_overlay_view(
     let overlay = signal_with(
         OverlayState::new(
             info.clone(),
-            windows,
+            &[],
             pointer.map_or(outside, |at| info.global_to_local_point(at)),
         ),
         SignalEquals::Never,
@@ -66,7 +65,14 @@ pub fn capture_overlay_view(
     // Oldest first; they belong to this display's capture.
     let mosaics = signal(Vec::<Mosaic>::new());
     let refresh = candidate_refresh(store, overlay, &display);
-    refresh();
+    {
+        // The windows may come after the picture shows.
+        let refresh = Rc::clone(&refresh);
+        effect(move || {
+            store.windows.with(|w| overlay.update(|o| o.set_windows(w)));
+            refresh();
+        });
+    }
 
     let active = computed(move || overlay.with(|o| o.selection.active_rect()));
     let settled = computed(move || overlay.with(|o| o.selection.show_toolbar()));
@@ -76,16 +82,17 @@ pub fn capture_overlay_view(
 
     let run = {
         let display = Arc::clone(&display);
-        // Front to back, so the window seen wins over one of the same frame behind it.
-        let frames: Rc<[(u32, Rect2f)]> = windows.iter().map(|w| (w.id, w.bounds)).collect();
         move |action: CaptureAction| {
             let rect = overlay.with_untracked(|o| o.selection.active_rect());
             if let Some(rect) = rect {
                 let global = display.info.local_to_global_rect(rect);
-                let window = frames
-                    .iter()
-                    .find(|(_, frame)| frame.approx_eq(global, WINDOW_FRAME_SLACK))
-                    .map(|(id, _)| *id);
+                // Front to back, so the window seen wins over one of the same frame behind it.
+                let window = store.windows.with_untracked(|windows| {
+                    windows
+                        .iter()
+                        .find(|w| w.bounds.approx_eq(global, WINDOW_FRAME_SLACK))
+                        .map(|w| w.id)
+                });
                 mosaics.with_untracked(|m| {
                     store.finish_capture(&display, rect, window, m, action);
                 });
@@ -175,7 +182,7 @@ fn surface(
     let picture = ImageSrc::rgba(
         display.image.width(),
         display.image.height(),
-        display.image.shared_pixels(),
+        display.image.surface_pixels(),
     )
     .size(size(px(bounds.width as f32), px(bounds.height as f32)));
     let active = computed(move || overlay.with(|o| o.selection.active_rect()));
@@ -395,7 +402,7 @@ fn copy_color(
 /// A covered area, as it will be copied.
 fn mosaic_view(m: &Mosaic) -> impl IntoElement + use<> {
     let rect = m.rect;
-    let patch = ImageSrc::rgba(m.patch.width(), m.patch.height(), m.patch.shared_pixels())
+    let patch = ImageSrc::rgba(m.patch.width(), m.patch.height(), m.patch.surface_pixels())
         .size(size(px(rect.width as f32), px(rect.height as f32)));
     placed(move || rect)
         .label("打码区域")

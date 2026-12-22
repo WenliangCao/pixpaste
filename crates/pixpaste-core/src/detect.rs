@@ -626,12 +626,23 @@ impl DisplayDetector {
         global_windows: &[WindowCandidate],
         visual_index: Option<Arc<VisualEdgeIndex>>,
     ) -> Self {
-        let mut local_windows = Vec::new();
+        let mut detector = Self {
+            display,
+            local_windows: Vec::new(),
+            visual_index,
+        };
+        detector.set_windows(global_windows);
+        detector
+    }
+
+    /// Takes `global_windows`, front to back, for the windows on the screen.
+    pub fn set_windows(&mut self, global_windows: &[WindowCandidate]) {
+        self.local_windows.clear();
         for w in global_windows {
             if w.alpha <= 0.05 || w.bounds.width < 12.0 || w.bounds.height < 12.0 {
                 continue;
             }
-            if let Some(local) = display.global_to_local_rect(w.bounds)
+            if let Some(local) = self.display.global_to_local_rect(w.bounds)
                 && local.width >= 12.0
                 && local.height >= 12.0
             {
@@ -640,13 +651,8 @@ impl DisplayDetector {
                 } else {
                     w.owner_name.clone()
                 };
-                local_windows.push((local, label));
+                self.local_windows.push((local, label));
             }
-        }
-        Self {
-            display,
-            local_windows,
-            visual_index,
         }
     }
 

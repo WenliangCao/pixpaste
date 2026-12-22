@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use pixpaste_core::platform::PermissionStatus;
-use pixpaste_core::{Point2f, Rect2f, RgbaImage};
+use pixpaste_core::{Point2f, Rect2f, RgbaImage, WindowCandidate};
 
-use super::Screens;
+use crate::session::CapturedDisplay;
 
 pub fn check_permissions() -> PermissionStatus {
     PermissionStatus {
@@ -29,8 +29,23 @@ pub fn reopen_after_quit() -> Result<(), String> {
     Err("Reopening is only available on macOS for now".into())
 }
 
-pub fn capture_screens() -> Result<Screens, String> {
+pub fn prepare_capture() {}
+
+/// Never made: there is no capture backend.
+pub struct Frozen(std::convert::Infallible);
+
+pub fn freeze_displays() -> Result<Frozen, String> {
     Err("Screen capture is only available on macOS for now".into())
+}
+
+impl Frozen {
+    pub fn into_displays(self) -> Result<Vec<CapturedDisplay>, String> {
+        match self.0 {}
+    }
+}
+
+pub fn list_windows() -> Result<Vec<WindowCandidate>, String> {
+    Err("The window list is only available on macOS for now".into())
 }
 
 pub fn capture_window(_window_id: u32, _width: u32, _height: u32) -> Result<RgbaImage, String> {
@@ -46,6 +61,9 @@ pub fn ask_save_path(
 ) -> Result<tokio::sync::oneshot::Receiver<Result<Option<std::path::PathBuf>, String>>, String> {
     Err("no save panel of the app's own here".into())
 }
+
+pub fn disable_window_animations() {}
+pub fn drag_window_under_pointer() {}
 
 pub fn pointer_position() -> Option<Point2f> {
     None

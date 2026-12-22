@@ -2,11 +2,11 @@
 
 **Pixpaste** is an ultra-lightweight, native, future-open-source screenshot and screen-pinning tool built with **Rust**, **Native Shell (NSH)**, and macOS system services (`ScreenCaptureKit`, Accessibility) reached only through safe interfaces: the repository contains no `unsafe` code, and `unsafe_code = "forbid"` keeps it that way.
 
-Designed as a modern, open, first-principles alternative to Snipaste — preserving its effortless capture, smart auto-selection, and floating pin ergonomics with a smaller idle footprint (`14.5 MB` vs Snipaste's `37.7 MB`, both freshly launched on Apple Silicon; see the [comparison](docs/benchmarks/2026-12-21-snipaste/README.md)).
+Designed as a modern, open, first-principles alternative to Snipaste — preserving its effortless capture, smart auto-selection, and floating pin ergonomics with a smaller idle footprint (`14.5 MB` vs Snipaste's `37.7 MB`, both freshly launched on Apple Silicon; see the [comparison](docs/benchmarks/2026-12-21-snipaste/README.md) and the [one after optimizing](docs/benchmarks/2026-12-22-optimized/README.md)).
 
 ## Phase 1 Features
 
-- **Near-Instant Global Shortcut Capture**: Native Carbon global hotkey (`F1` default, customizable in Preferences) freezes every display at once through `ScreenCaptureKit` (`~64 ms` warm on one `2940×1912` Retina display, window list included).
+- **Near-Instant Global Shortcut Capture**: Native Carbon global hotkey (`F1` default, customizable in Preferences) freezes every display at once through `ScreenCaptureKit`; the first frame shows about `103 ms` after the key on one `2940×1912` Retina display (Snipaste: `116 ms`), and the app in front keeps the focus.
 - **3-Tier Smart Auto-Selection** (no lag, works even without Accessibility permission):
   1. **Tier 1 (Windows)**: front-to-back window list with occlusion solving.
   2. **Tier 2 (Accessibility UI Elements)**: Optional coalesced background-thread `AXUIElement` ancestor probe (never stalls 120Hz cursor tracking).
@@ -22,7 +22,7 @@ Designed as a modern, open, first-principles alternative to Snipaste — preserv
   - Opens at exact captured screen coordinates (zero visual jump), dragging by the system, scroll-to-zoom (`25%–500%`), `Option + Scroll` opacity (`20%–100%`), double-click / `Esc` / `⌘W` to close, and native right-click menu.
 - **Extreme Efficiency**:
   - Pure Rust + NSH (`default-features = false`, zero JS VM, zero WebView, menu-bar accessory app).
-  - **14 MB** idle physical footprint, **0.0%** idle CPU. Known issue in 0.1.0: each capture keeps about 21 MB on this display, up to about 820 MB, until the app quits.
+  - **14 MB** idle physical footprint, **0.0%** idle CPU. After 20 captures it rests at 97 MB. In 0.1.0 each capture kept about 21 MB until the app quit.
 
 ## Keyboard Shortcuts
 

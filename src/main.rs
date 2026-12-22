@@ -96,6 +96,7 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
     let mut last_png_kb = 0.0f64;
 
     for run in 0..6 {
+        let started = Instant::now();
         let session = match CaptureSession::capture(false) {
             Ok(s) => s,
             Err(e) => {
@@ -103,6 +104,10 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
                 return std::process::ExitCode::FAILURE;
             }
         };
+        let capture_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let windows = platform::list_windows().unwrap_or_default();
+        let windows_ms = started.elapsed().as_secs_f64() * 1000.0;
 
         let disp = &session.displays[0];
         last_dims = (disp.info.pixel_width, disp.info.pixel_height);
@@ -111,7 +116,7 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
         let idx = Arc::clone(disp.build_visual_index());
         let sat_ms = t_sat.elapsed().as_secs_f64() * 1000.0;
 
-        let detector = DisplayDetector::new(disp.info.clone(), &session.windows, Some(idx));
+        let detector = DisplayDetector::new(disp.info.clone(), &windows, Some(idx));
         let buf = Some(disp.image.as_buffer());
         let center = Point2f::new(disp.info.bounds.width * 0.5, disp.info.bounds.height * 0.5);
         let t_q = Instant::now();
@@ -165,17 +170,17 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
         if run == 0 {
             println!(
                 "Cold run: capture={:.2}ms, windows={} ({:.2}ms), visual_index={:.2}ms, query={:.1}µs ({} cands), crop+PNG={:.2}ms",
-                session.metrics.capture_ms,
-                session.windows.len(),
-                session.metrics.window_enum_ms,
+                capture_ms,
+                windows.len(),
+                windows_ms,
                 sat_ms,
                 q_us,
                 cands.len(),
                 png_ms
             );
         } else {
-            capture_times.push(session.metrics.capture_ms);
-            win_times.push(session.metrics.window_enum_ms);
+            capture_times.push(capture_ms);
+            win_times.push(windows_ms);
             sat_times.push(sat_ms);
             query_times_us.push(q_us);
             crop_png_times.push(png_ms);
