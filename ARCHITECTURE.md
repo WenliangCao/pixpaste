@@ -16,13 +16,13 @@ Pixpaste eliminates all three bottlenecks by design:
 | --- | --- |
 | Idle memory bloat | Pure Rust + NSH (`default-features = false`, zero JS VM, zero WebView, zero Qt). Resident menu-bar accessory process holds **zero open windows and zero image buffers** while idle. Settings window is created on demand and destroyed on close. |
 | Idle CPU / energy | 100% event-driven (`NSApplication` runloop + Carbon `RegisterEventHotKey` via NSH). Zero polling timers, zero background threads running while idle. |
-| Capture-to-photon latency | Every display is captured in parallel (`SCScreenshotManager`, by region, since a content filter leaves window shadows out; macOS before 15.2 has only the filter), from display descriptions kept until the layout changes. The windows are listed while the pixels are read and are suggested a moment after the picture shows. The overlay is a non-activating panel, so the app in front stays as captured. Moving the pointer only re-binds the few small views over it. |
+| Capture-to-photon latency | Every display is captured in parallel (`SCScreenshotManager`, by region, since a content filter leaves window shadows out; macOS before 15.2 falls back to a content filter), using display bounds read directly from `NSScreen` / `CGDisplayBounds`. The window list (`CGWindowListCopyWindowInfo`, ~0.35 ms warm) runs in parallel with pixel readback so windows are suggested on frame zero. The overlay is a non-activating panel, so the app in front stays as captured. Moving the pointer only re-binds the few small views over it. |
 | Pixel reading cost | The magnifier, the edge detector and the export share one buffer (`RgbaImage`, reference counted). The picture shown is a copy whose first pixel is 254/255 opaque, so that NSH puts it in an `IOSurface`. |
 | Smart detection stalls | 3-tier hybrid architecture: window list taken right after the capture (Tier 1) + **pure-Rust integral-image visual boundary detector** (Tier 3, < 2 ms) + coalesced background-thread `AXUIElement` worker with spatial caching (Tier 2). Main thread never blocks. |
 | Memory retention after capture | The overlay windows own the `CaptureSession`; closing them drops the pixels and the edge indexes. A pin's window owns only its cropped copy. There is no global registry of images. An opaque buffer would be shown as a `CGImage`, whose decoded copy Core Graphics keeps after the window closes (`RgbaImage::surface_pixels`). |
 | Window edges | When the selection is exactly a window's frame, that window is captured again on its own (desktop-independent filter, no shadow, ~150 ms). Its clear corners and its outermost point replace the frozen pixels, which carry the desktop and the border the screen draws; the rest stays frozen. PNG and TIFF keep the alpha; JPEG puts it over white. If the window is gone, the frozen pixels are used. |
 | Color accuracy | Pixels are converted to sRGB as they are read, which may round a channel by 1/255, so the magnifier's `#RRGGBB` is the value CSS and design tools use, and exports are tagged sRGB with Retina DPI (`72 * scale`). The cost: Display P3 colors outside sRGB are clipped. |
-| Memory safety | No `unsafe` in the repository (`unsafe_code = "forbid"` in every crate). System services come from NSH or crates with safe interfaces: `screencapturekit`, `xcap`, `axuielement`, and the safe functions of `objc2-*`. |
+| Memory safety | No `unsafe` in the repository (`unsafe_code = "forbid"` in every crate). System services come from NSH or crates with safe interfaces: `screencapturekit`, `axuielement`, and the safe functions of `objc2-*`. |
 
 ## 2. Crate & Module Layout
 
@@ -51,9 +51,9 @@ Pixpaste/
 
 When capture begins, Pixpaste constructs a per-display detection context:
 
-1. **Tier 1 — Window Hierarchy & Occlusion Solver **
-   - ScreenCaptureKit describes the windows; the window server's list (`xcap`) gives their front-to-back order. Both are asked at the same time (~15 ms).
-   - Filters out Pixpaste's own windows, tiny helpers, desktop wallpaper, and windows above the normal layer that cover a whole display (the Dock keeps a clear one). ScreenCaptureKit reports no window opacity, so any other fully transparent window can still be suggested.
+1. **Tier 1 — Window Hierarchy & Occlusion Solver**
+   - `CGWindowListCopyWindowInfo` returns all on-screen windows atomically in front-to-back order (~0.35 ms warm; pre-warmed at launch) via safe `objc2-core-graphics` / `objc2-foundation` wrappers.
+   - Filters out Pixpaste's own windows, non-shareable and `alpha <= 0.05` windows, tiny helpers, desktop wallpaper, and windows above the normal layer that cover a whole display (the Dock keeps a clear layer-20 full-display window whose `kCGWindowAlpha` is still `1.0`).
    - Tracks front-to-back occlusion so clicking/hovering inside an unobstructed window selects it cleanly without occluded background windows leaking through.
 2. **Tier 2 — Asynchronous Accessibility UI Elements (`axuielement`)**
    - When Accessibility permission is granted, a dedicated background worker queries the exact UI element under the cursor and walks `AXParent` up to the enclosing window to build a fine-grained element chain (button → toolbar → panel → window).

@@ -5,7 +5,7 @@
 //! come from `NSScreen` + `CGDisplayBounds` in < 0.1 ms with zero `xcap` dependency.
 //! On macOS 14–15.1, capture falls back to `SCShareableContent` + `SCContentFilter`.
 
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::mpsc;
 
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 use objc2::MainThreadMarker;
@@ -124,32 +124,22 @@ fn active_screens() -> Vec<ScreenDescriptor> {
     }
 }
 
-/// Cached `SCDisplay` list for the macOS < 15.2 fallback path (`freeze_with_filter`).
-static FALLBACK_DISPLAYS: Mutex<Option<Arc<[SCDisplay]>>> = Mutex::new(None);
-
 fn fallback_sc_display(display_id: u32) -> Result<SCDisplay, String> {
-    let find = |list: &[SCDisplay]| list.iter().find(|d| d.display_id() == display_id).cloned();
-    {
-        let guard = FALLBACK_DISPLAYS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(found) = guard.as_deref().and_then(find) {
-            return Ok(found);
-        }
-    }
     let content = SCShareableContent::get().map_err(|e| e.to_string())?;
-    let displays: Arc<[SCDisplay]> = content.displays().into();
-    let found = find(&displays)
-        .ok_or_else(|| format!("display {display_id} not found in SCShareableContent"))?;
-    *FALLBACK_DISPLAYS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some(displays);
-    Ok(found)
+    content
+        .displays()
+        .into_iter()
+        .find(|d| d.display_id() == display_id)
+        .ok_or_else(|| format!("display {display_id} not found in SCShareableContent"))
 }
 
-/// Warms system services ahead of the first capture.
+/// Warms both the CoreGraphics window-list IPC path and ScreenCaptureKit ahead of the first
+/// capture, without holding any locks that could block an immediate capture.
 pub fn prepare_capture() {
     super::windows::warm_window_list();
+    if let Err(e) = SCShareableContent::get() {
+        log::warn!("ScreenCaptureKit prewarm failed: {e}");
+    }
 }
 
 /// Pictures of every display, taken at the same time, the primary one first.
