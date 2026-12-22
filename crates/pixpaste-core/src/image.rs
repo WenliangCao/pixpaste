@@ -72,8 +72,12 @@ impl RgbaImage {
     }
 
     /// Wraps `pixels` already known to be completely opaque (`alpha == 255` everywhere).
-    pub fn new_opaque(width: u32, height: u32, mut pixels: Vec<u8>) -> Result<Self, String> {
+    pub(crate) fn new_opaque(width: u32, height: u32, mut pixels: Vec<u8>) -> Result<Self, String> {
         validate_len(width, height, pixels.len())?;
+        debug_assert!(
+            pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
+            "new_opaque called with non-opaque pixel"
+        );
         pixels[3] = IOSURFACE_SENTINEL_ALPHA;
         Ok(Self {
             width,
@@ -83,28 +87,35 @@ impl RgbaImage {
         })
     }
 
-    /// Wraps opaque `pixels` in BGRA order, as the screen's come. Large frames split across
-    /// threads; small ones convert inline without spawning threads.
+    /// Wraps `pixels` in BGRA order, as the screen's come. Large frames split across
+    /// threads; small ones convert inline without spawning threads. Checks alpha during the
+    /// channel swap so transparent inputs keep their alpha in both display and export.
     pub fn from_bgra(width: u32, height: u32, mut pixels: Vec<u8>) -> Result<Self, String> {
         validate_len(width, height, pixels.len())?;
         const PARALLEL_THRESHOLD: usize = 1024 * 1024;
-        if pixels.len() >= PARALLEL_THRESHOLD {
+        let opaque = if pixels.len() >= PARALLEL_THRESHOLD {
             const THREADS: usize = 4;
             let share = (pixels.len() / 4).div_ceil(THREADS).max(1) * 4;
             std::thread::scope(|scope| {
-                for part in pixels.chunks_mut(share) {
-                    scope.spawn(|| swap_bgra_rgba(part));
-                }
-            });
+                let handles: Vec<_> = pixels
+                    .chunks_mut(share)
+                    .map(|part| scope.spawn(|| swap_bgra_rgba(part)))
+                    .collect();
+                handles
+                    .into_iter()
+                    .all(|h| h.join().expect("BGRA worker panicked"))
+            })
         } else {
-            swap_bgra_rgba(&mut pixels);
+            swap_bgra_rgba(&mut pixels)
+        };
+        if opaque {
+            pixels[3] = IOSURFACE_SENTINEL_ALPHA;
         }
-        pixels[3] = IOSURFACE_SENTINEL_ALPHA;
         Ok(Self {
             width,
             height,
             pixels: Arc::new(pixels),
-            opaque: true,
+            opaque,
         })
     }
 
@@ -258,7 +269,11 @@ impl RgbaImage {
         SharedPixels(Arc::clone(&self.pixels))
     }
 
-    /// Borrowed RGB view for sampling and edge detection (consumers read RGB channels only).
+    /// Borrowed pixel view for RGB-only consumers (such as color sampling and edge detection).
+    ///
+    /// **RGB only:** for opaque images, byte 3 of pixel `(0, 0)` holds the internal `254`
+    /// `IOSurface` sentinel rather than `255`. Callers that need logical alpha must use
+    /// [`Self::pixel`] or [`Self::to_rgba_bytes`].
     #[inline]
     pub fn as_buffer(&self) -> PixelBufferRef<'_> {
         PixelBufferRef {
@@ -492,10 +507,13 @@ fn validate_len(width: u32, height: u32, len: usize) -> Result<(), String> {
 }
 
 #[inline]
-fn swap_bgra_rgba(slice: &mut [u8]) {
+fn swap_bgra_rgba(slice: &mut [u8]) -> bool {
+    let mut opaque = true;
     for p in slice.as_chunks_mut::<4>().0 {
         p.swap(0, 2);
+        opaque &= p[3] == 255;
     }
+    opaque
 }
 
 #[inline]
@@ -542,13 +560,44 @@ mod tests {
     #[test]
     fn bgra_pixels_become_rgba_whatever_share_each_thread_has() {
         for width in [1, 3, 10] {
-            let image = RgbaImage::from_bgra(width, 1, [3, 2, 1, 255].repeat(width as usize));
-            assert_eq!(
-                image.unwrap().to_rgba_bytes(),
-                [1, 2, 3, 255].repeat(width as usize)
-            );
+            let image =
+                RgbaImage::from_bgra(width, 1, [3, 2, 1, 255].repeat(width as usize)).unwrap();
+            assert!(!image.has_alpha());
+            assert_eq!(image.to_rgba_bytes(), [1, 2, 3, 255].repeat(width as usize));
         }
         assert!(RgbaImage::from_bgra(0, 0, Vec::new()).is_err());
+    }
+
+    #[test]
+    fn from_bgra_detects_transparent_pixels_in_single_and_parallel_paths() {
+        // Small (inline) buffer with a semi-transparent pixel
+        let mut small = [30, 20, 10, 255].repeat(4);
+        small[4..8].copy_from_slice(&[60, 50, 40, 128]);
+        let img = RgbaImage::from_bgra(2, 2, small).unwrap();
+        assert!(img.has_alpha());
+        assert_eq!(img.pixel(0, 0), Some([10, 20, 30, 255]));
+        assert_eq!(img.pixel(1, 0), Some([40, 50, 60, 128]));
+        // First pixel stays 255 (no sentinel needed because image already has alpha).
+        assert_eq!(img.surface_pixels().as_ref()[3], 255);
+        // PNG export preserves RGBA color type and exact alpha bytes.
+        let png = img.encode(ImageFormat::Png, 2.0, 100).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+            .read_info()
+            .unwrap();
+        assert_eq!(reader.info().color_type, png::ColorType::Rgba);
+        let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut decoded).unwrap();
+        assert_eq!(decoded, img.to_rgba_bytes());
+
+        // Large (>= 1 MiB, parallel) buffer with a single transparent pixel in the last chunk
+        let (w, h) = (512, 512);
+        let mut large = [3, 2, 1, 255].repeat((w * h) as usize);
+        let last = ((w * h - 1) * 4) as usize;
+        large[last + 3] = 0;
+        let large_img = RgbaImage::from_bgra(w, h, large).unwrap();
+        assert!(large_img.has_alpha());
+        assert_eq!(large_img.pixel(0, 0), Some([1, 2, 3, 255]));
+        assert_eq!(large_img.pixel(w - 1, h - 1), Some([1, 2, 3, 0]));
     }
 
     #[test]
@@ -737,7 +786,7 @@ mod tests {
         let jpeg = image.encode(ImageFormat::Jpeg, 2.0, 92).unwrap();
         assert!(jpeg.starts_with(&[0xFF, 0xD8, 0xFF]));
         // JFIF header: unit 1 (inches), then 144 x 144.
-        let jfif = jpeg.windows(5).position(|w| w == b"JFIF ").unwrap();
+        let jfif = jpeg.windows(5).position(|w| w == b"JFIF\0").unwrap();
         assert_eq!(jpeg[jfif + 7..jfif + 12], [1, 0, 144, 0, 144]);
     }
 }
