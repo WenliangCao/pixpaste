@@ -134,6 +134,21 @@ impl RgbaImage {
         SharedPixels(Arc::clone(&self.pixels))
     }
 
+    /// The pixels for the window server to show: the same, but never fully opaque, the first
+    /// pixel of an opaque image being 254 / 255 opaque, which cannot be seen.
+    ///
+    /// NSH 0.10.1 shows an opaque buffer on macOS as a `CGImage`, of which Core Graphics then
+    /// caches a decoded copy as large as the image that outlives the window; a buffer with
+    /// alpha goes into an `IOSurface`, which is freed with its view and needs no such copy.
+    pub fn surface_pixels(&self) -> SharedPixels {
+        if self.has_alpha() {
+            return self.shared_pixels();
+        }
+        let mut pixels = self.pixels.as_ref().clone();
+        pixels[3] = 254;
+        SharedPixels(Arc::new(pixels))
+    }
+
     pub fn as_buffer(&self) -> PixelBufferRef<'_> {
         PixelBufferRef {
             data: &self.pixels,
@@ -325,6 +340,19 @@ mod tests {
     fn pixel(image: &RgbaImage, x: u32, y: u32) -> [u8; 4] {
         let at = (y * image.width + x) as usize * 4;
         image.pixels[at..at + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn shown_pixels_are_never_fully_opaque_and_leave_the_image_alone() {
+        let image = RgbaImage::new(2, 1, vec![9, 8, 7, 255, 6, 5, 4, 255]).unwrap();
+        assert_eq!(
+            image.surface_pixels().as_ref(),
+            [9, 8, 7, 254, 6, 5, 4, 255]
+        );
+        assert!(!image.has_alpha());
+
+        let clear = RgbaImage::new(1, 1, vec![9, 8, 7, 0]).unwrap();
+        assert!(Arc::ptr_eq(&clear.surface_pixels().0, &clear.pixels));
     }
 
     #[test]

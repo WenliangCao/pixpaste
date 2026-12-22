@@ -30,7 +30,7 @@ pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement 
     let source = ImageSrc::rgba(
         pin.image.width(),
         pin.image.height(),
-        pin.image.shared_pixels(),
+        pin.image.surface_pixels(),
     )
     .size(size(px(base.width as f32), px(base.height as f32)));
 

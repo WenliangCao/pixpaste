@@ -175,7 +175,7 @@ fn surface(
     let picture = ImageSrc::rgba(
         display.image.width(),
         display.image.height(),
-        display.image.shared_pixels(),
+        display.image.surface_pixels(),
     )
     .size(size(px(bounds.width as f32), px(bounds.height as f32)));
     let active = computed(move || overlay.with(|o| o.selection.active_rect()));
@@ -395,7 +395,7 @@ fn copy_color(
 /// A covered area, as it will be copied.
 fn mosaic_view(m: &Mosaic) -> impl IntoElement + use<> {
     let rect = m.rect;
-    let patch = ImageSrc::rgba(m.patch.width(), m.patch.height(), m.patch.shared_pixels())
+    let patch = ImageSrc::rgba(m.patch.width(), m.patch.height(), m.patch.surface_pixels())
         .size(size(px(rect.width as f32), px(rect.height as f32)));
     placed(move || rect)
         .label("打码区域")
