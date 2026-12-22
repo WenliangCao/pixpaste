@@ -37,13 +37,15 @@ objc2 = "0.6"
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2-core-foundation = "0.3.2"
-objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSDictionary", "NSProcessInfo", "NSString", "NSURL", "NSUserDefaults", "NSValue"] }
+objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSData", "NSDictionary", "NSProcessInfo", "NSString", "NSURL", "NSUserDefaults", "NSValue"] }
 objc2-app-kit = { version = "0.3.2", features = [
     "NSWorkspace",
     "NSApplication",
     "NSEvent",
     "NSGraphicsContext",
     "NSPanel",
+    "NSPasteboard",
+    "NSPasteboardItem",
     "NSResponder",
     "NSSavePanel",
     "NSView",

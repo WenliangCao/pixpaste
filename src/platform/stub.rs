@@ -87,3 +87,7 @@ impl AxProbeWorker {
         Vec::new()
     }
 }
+
+pub fn write_clipboard_png(_png: Vec<u8>) -> Result<(), String> {
+    Err("Direct pasteboard PNG write is macOS-only".into())
+}

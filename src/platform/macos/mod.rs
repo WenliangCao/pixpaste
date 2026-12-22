@@ -4,6 +4,7 @@
 mod accessibility;
 mod appkit_windows;
 mod capture;
+mod clipboard;
 mod permissions;
 mod relaunch;
 mod save_panel;
@@ -15,6 +16,7 @@ use pixpaste_core::Point2f;
 pub use accessibility::AxProbeWorker;
 pub use appkit_windows::{disable_window_animations, drag_window_under_pointer};
 pub use capture::{Frozen, capture_window, freeze_displays, prepare_capture};
+pub use clipboard::write_clipboard_png;
 pub use permissions::{
     check_permissions, open_accessibility_settings, open_screen_recording_settings,
     request_accessibility_prompt, request_screen_recording,
