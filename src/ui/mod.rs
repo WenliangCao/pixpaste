@@ -11,6 +11,7 @@ pub mod select;
 pub mod shortcut;
 pub mod surface;
 pub mod switch;
+pub mod tabs;
 pub mod tokens;
 
 pub use badge::{BadgeTone, kbd, status_badge};
@@ -25,4 +26,5 @@ pub use surface::{
     card, detail_text, floating_toolbar, section_header, separator, setting_row, setting_row_with,
 };
 pub use switch::switch_control;
-pub use tokens::{Motion, UiTokens, ui_tokens};
+pub use tabs::tab_bar;
+pub use tokens::{Motion, TextSize, UiTokens, ui_tokens};

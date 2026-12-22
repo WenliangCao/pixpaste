@@ -2,7 +2,7 @@
 
 use nsh_core::prelude::*;
 
-use super::tokens::{Motion, ui_tokens};
+use super::tokens::{Motion, TextSize, ui_tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeTone {
@@ -31,7 +31,7 @@ pub fn status_badge(
         .duration(Motion::BASE)
         .child(
             text(label)
-                .text_size(px(11.0))
+                .text_size(TextSize::SMALL)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(move || match tone() {
                     BadgeTone::Success => ui_tokens().success,
@@ -53,7 +53,7 @@ pub fn kbd(label: impl IntoReactive<SharedString>) -> impl IntoElement {
         .bg(move || ui_tokens().secondary)
         .child(
             text(label)
-                .text_size(px(11.0))
+                .text_size(TextSize::SMALL)
                 .font_family("ui-monospace")
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(move || ui_tokens().foreground),

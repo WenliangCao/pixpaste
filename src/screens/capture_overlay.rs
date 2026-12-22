@@ -24,8 +24,8 @@ use crate::platform::AxProbeWorker;
 use crate::session::{CapturedDisplay, Mosaic};
 use crate::state::{AppStore, CaptureAction};
 use crate::ui::{
-    ButtonVariant, IconName, Motion, floating_toolbar, focus_with_window, icon_button, key_code,
-    toolbar_button, toolbar_toggle, ui_tokens,
+    ButtonVariant, IconName, Motion, TextSize, floating_toolbar, focus_with_window, icon_button,
+    key_code, toolbar_button, toolbar_toggle, ui_tokens,
 };
 
 /// The toolbar and the size badge until they are laid out.
@@ -471,7 +471,7 @@ fn size_badge(
         .on_layout(move |b: &Bounds<Points>| badge_size.set(laid_out(b)))
         .child(
             text(move || overlay.with(OverlayState::size_label).unwrap_or_default())
-                .text_size(px(12.0))
+                .text_size(TextSize::SMALL)
                 .font_weight(FontWeight::MEDIUM)
                 .tabular_nums()
                 .text_color(move || ui_tokens().hud_foreground),
@@ -578,7 +578,7 @@ fn magnifier(
                         )
                         .child(
                             text(move || color.get().format(format.get()))
-                                .text_size(px(12.0))
+                                .text_size(TextSize::SMALL)
                                 .font_weight(FontWeight::MEDIUM)
                                 .tabular_nums()
                                 .text_color(move || ui_tokens().hud_foreground),
@@ -586,7 +586,7 @@ fn magnifier(
                 )
                 .child(
                     text(place)
-                        .text_size(px(10.0))
+                        .text_size(TextSize::SMALL)
                         .tabular_nums()
                         .text_color(move || ui_tokens().hud_muted_foreground),
                 ),

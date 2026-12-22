@@ -5,7 +5,7 @@ use nsh_base::{button, toggle};
 use nsh_core::prelude::*;
 
 use super::icon::{IconName, IconSize, icon};
-use super::tokens::{Motion, ui_tokens};
+use super::tokens::{Motion, TextSize, ui_tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -31,8 +31,8 @@ pub fn action_button(
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let (h, px_pad, text_sz) = match size {
-        ButtonSize::Sm => (px(28.0), px(10.0), px(12.0)),
-        ButtonSize::Md => (px(32.0), px(12.0), px(13.0)),
+        ButtonSize::Sm => (px(28.0), px(10.0), TextSize::SMALL),
+        ButtonSize::Md => (px(32.0), px(12.0), TextSize::BODY),
     };
 
     let fg_fn = move || match variant {
@@ -65,7 +65,6 @@ pub fn action_button(
         .gap_1p5()
         .rounded(move || ui_tokens().radius_control)
         .bg(bg_fn)
-        .cursor_pointer()
         .transition_all()
         .duration(Motion::INSTANT)
         .hover(move |s| s.bg(hover_bg_fn))
@@ -119,7 +118,6 @@ pub fn icon_button(
         .justify_center()
         .rounded(move || ui_tokens().radius_control)
         .bg(bg_fn)
-        .cursor_pointer()
         .transition_all()
         .duration(Motion::INSTANT)
         .hover(move |s| s.bg(hover_bg_fn))
@@ -161,12 +159,10 @@ pub fn toolbar_toggle(
         .on_change(move |next: &bool| on_change(*next))
         .h(px(30.0))
         .px(px(9.0))
-        .flex_row()
         .items_center()
-        .gap_1p5()
+        .justify_center()
         .rounded(move || ui_tokens().radius_control)
         .bg(move || ui_tokens().ghost_hover.opacity(0.0))
-        .cursor_pointer()
         .transition_all()
         .duration(Motion::INSTANT)
         .hover(move |s| s.bg(move || ui_tokens().ghost_hover))
@@ -176,19 +172,7 @@ pub fn toolbar_toggle(
             if reduce_motion() { s } else { s.scale(0.96) }
         })
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
-        .child(icon(ic, IconSize::Sm, fg_fn))
-        .child(
-            text(label)
-                .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg_fn),
-        )
-        .child(
-            text(shortcut_hint)
-                .text_size(px(10.5))
-                .font_family("ui-monospace")
-                .text_color(hint_fn),
-        )
+        .child(tool_content(ic, label, shortcut_hint, fg_fn, hint_fn))
 }
 
 /// Compact floating Capture Action Toolbar button (icon + label + subtle shortcut hint).
@@ -233,12 +217,10 @@ pub fn toolbar_button(
         .on_press(on_press)
         .h(px(30.0))
         .px(px(9.0))
-        .flex_row()
         .items_center()
-        .gap_1p5()
+        .justify_center()
         .rounded(move || ui_tokens().radius_control)
         .bg(bg_fn)
-        .cursor_pointer()
         .transition_all()
         .duration(Motion::INSTANT)
         .hover(move |s| s.bg(hover_fn))
@@ -247,17 +229,32 @@ pub fn toolbar_button(
             if reduce_motion() { s } else { s.scale(0.96) }
         })
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
-        .child(icon(ic, IconSize::Sm, fg_fn))
+        .child(tool_content(ic, label, shortcut_hint, fg_fn, hint_fn))
+}
+
+/// What a tool of the toolbar shows: its icon, its name and its key.
+fn tool_content(
+    ic: IconName,
+    label: &'static str,
+    shortcut_hint: &'static str,
+    color: impl Fn() -> AdaptiveColor + Copy + 'static,
+    hint_color: impl Fn() -> AdaptiveColor + Copy + 'static,
+) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .child(icon(ic, IconSize::Sm, color))
         .child(
             text(label)
-                .text_size(px(12.0))
+                .text_size(TextSize::SMALL)
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(fg_fn),
+                .text_color(color),
         )
         .child(
             text(shortcut_hint)
-                .text_size(px(10.5))
+                .text_size(TextSize::SMALL)
                 .font_family("ui-monospace")
-                .text_color(hint_fn),
+                .text_color(hint_color),
         )
 }
