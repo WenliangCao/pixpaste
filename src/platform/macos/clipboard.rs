@@ -4,6 +4,10 @@
 //! NSH's Base64 encode -> IPC -> Base64 decode -> `NSBitmapImageRep` PNG decode ->
 //! uncompressed TIFF re-encode round-trip. macOS's pasteboard server synthesizes
 //! `"public.tiff"` and legacy image representations on demand when a pasting app requests them.
+//!
+//! Note on threading: `write_clipboard_png` is called on NSH's engine thread (while plain text
+//! copies still go through NSH on the main thread). Neither Apple's SDK headers nor `objc2`
+//! document a main-thread requirement for `NSPasteboard`.
 
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardWriting};
@@ -18,8 +22,10 @@ pub fn write_clipboard_png(png: Vec<u8>) -> Result<(), String> {
 }
 
 fn write_png_to_pasteboard(pasteboard: &NSPasteboard, png: Vec<u8>) -> Result<(), String> {
-    // Validate and stage everything on an off-board `NSPasteboardItem` BEFORE clearing the
-    // pasteboard so invalid input or staging failures never wipe the user's existing clipboard.
+    // Validate and stage on an off-board `NSPasteboardItem` before calling `clearContents()`.
+    // This preserves the existing clipboard on invalid input or item staging failure without
+    // reading the user's clipboard (which would trigger macOS paste privacy prompts). Note that
+    // if `writeObjects` itself fails after `clearContents()`, the prior contents are still lost.
     if !png.starts_with(&PNG_SIGNATURE) {
         return Err("clipboard payload is not valid PNG data".to_owned());
     }
@@ -48,6 +54,13 @@ mod tests {
     use pixpaste_core::config::ImageFormat;
     use pixpaste_core::image::RgbaImage;
 
+    // `objc2-app-kit` 0.3.2 does not bind `-[NSPasteboard releaseGlobally]`, and this repo
+    // forbids `unsafe`. Reusing a small fixed set of test-scoped named pasteboards and calling
+    // `clearContents()` avoids leaking unbounded unique names in `pboard` across test runs.
+    fn test_board(name: &NSString) -> objc2::rc::Retained<NSPasteboard> {
+        NSPasteboard::pasteboardWithName(name)
+    }
+
     fn types_of(board: &NSPasteboard) -> Vec<String> {
         board
             .types()
@@ -61,11 +74,12 @@ mod tests {
 
     #[test]
     fn writing_opaque_and_transparent_png_exposes_png_and_synthesizes_tiff() {
+        let board = test_board(ns_string!("io.pixpaste.test.clipboard.roundtrip"));
+
         // 1. Opaque capture
         let opaque = RgbaImage::new(4, 4, [10, 132, 255, 255].repeat(16)).unwrap();
         let opaque_png = opaque.encode(ImageFormat::Png, 2.0, 100).unwrap();
 
-        let board = NSPasteboard::pasteboardWithUniqueName();
         write_png_to_pasteboard(&board, opaque_png.clone()).unwrap();
 
         let types = types_of(&board);
@@ -118,8 +132,8 @@ mod tests {
     }
 
     #[test]
-    fn failed_write_reports_error_and_preserves_existing_clipboard() {
-        let board = NSPasteboard::pasteboardWithUniqueName();
+    fn invalid_payload_reports_error_and_preserves_existing_clipboard() {
+        let board = test_board(ns_string!("io.pixpaste.test.clipboard.preserve"));
         board.clearContents();
         let original = NSString::from_str("keep-my-clipboard");
         assert!(board.setString_forType(&original, ns_string!("public.utf8-plain-text")));
@@ -143,7 +157,7 @@ mod tests {
         let expected = png.clone();
 
         let read_back = std::thread::spawn(move || {
-            let board = NSPasteboard::pasteboardWithUniqueName();
+            let board = test_board(ns_string!("io.pixpaste.test.clipboard.worker"));
             write_png_to_pasteboard(&board, png).unwrap();
             let got = board
                 .dataForType(ns_string!("public.png"))
