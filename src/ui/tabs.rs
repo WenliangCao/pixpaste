@@ -30,7 +30,7 @@ pub fn tab_bar<T: Copy + PartialEq + 'static>(
             s.top(px(INSET))
                 .bottom(px(INSET))
                 .rounded(move || ui_tokens().radius_control)
-                .bg(move || ui_tokens().surface)
+                .bg(move || ui_tokens().surface_elevated)
                 .shadow_sm()
         })
         .children(

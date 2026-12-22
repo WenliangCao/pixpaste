@@ -142,10 +142,11 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 
 ## 9. Finishing Checklist
 
-Last run on 2026-12-21, macOS 27, one Retina display:
+Last run on 2026-12-22, macOS 27, one Retina display. The overlay and the permission prompt were checked on screenshots with a made-up picture, the drags on 2026-12-21:
 
 - [x] Light and dark appearance of all four settings tabs, checked on screenshots of the running app
-- [x] Zero raw hex colors in `src/screens/`
+- [x] Permission prompt and capture toolbar in light and dark
+- [x] Zero raw hex colors, literal text sizes and `nsh_base` controls in `src/screens/`
 - [x] Capture overlay: smart candidate, dimming, size badge and magnifier, checked on a real capture
 - [ ] Every `nsh_base` part styled: resting states checked; hover, pressed and focus not checked one by one
 - [ ] Motion inventory and reduced motion on the running app
