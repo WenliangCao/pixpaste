@@ -111,6 +111,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 | State Change | Tool & Tokens | Reduced Motion |
 | --- | --- | --- |
 | Pin window opens at captured selection coordinates | **Zero-jump instant handoff** from frozen overlay to floating panel so the image never flickers or shifts | N/A |
+| Overlay and pin windows open and close | **No animation (deliberate)** — AppKit's own fades are turned off; a capture must show, and a pin go, at once | N/A |
 | Hover border reveal on pinned image | Subtle hairline border alpha change (`INSTANT` 120ms) | Instant border |
 | Drag / Scroll Zoom / Opacity adjust | **No animation (deliberate)** — the window frame and the view's opacity follow the input 1:1 | N/A |
 
@@ -143,5 +144,5 @@ Last run on 2026-12-21, macOS 27, one Retina display:
 - [x] Capture overlay: smart candidate, dimming, size badge and magnifier, checked on a real capture
 - [ ] Every `nsh_base` part styled: resting states checked; hover, pressed and focus not checked one by one
 - [ ] Motion inventory and reduced motion on the running app
-- [ ] Mouse drag on the real overlay and on a real pin (covered by headless tests only)
+- [x] Mouse drag on the real overlay and on a real pin, and a double click that closes the pin
 - [ ] Several displays, and the real save dialog
