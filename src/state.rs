@@ -538,8 +538,13 @@ impl Default for AppStore {
 
 /// Put `image` on the system clipboard, losslessly.
 fn copy_image(image: &RgbaImage, scale_factor: f64) -> Result<(), String> {
-    set_clipboard_image(image.png_data_uri(scale_factor)?);
-    Ok(())
+    if os() == Os::MacOs {
+        let png = image.encode(ImageFormat::Png, scale_factor, 100)?;
+        platform::write_clipboard_png(png)
+    } else {
+        set_clipboard_image(image.png_data_uri(scale_factor)?);
+        Ok(())
+    }
 }
 
 fn load_saved_config() -> AppConfig {
