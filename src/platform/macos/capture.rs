@@ -1,10 +1,18 @@
 //! Freezes every display through ScreenCaptureKit (macOS 14 and later).
+//!
+//! On macOS 15.2+ each display is captured directly via `SCScreenshotManager::capture_image_in_rect`,
+//! which preserves window shadows and requires no `SCShareableContent` round-trip. Display frames
+//! come directly from CoreGraphics (`CGDisplay::active_displays` / `CGDisplay::bounds`) on any
+//! thread without touching the AppKit main thread or `xcap`.
+//! On macOS 14–15.1, capture falls back to `SCShareableContent` + `SCContentFilter`.
 
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::mpsc;
 
+use core_graphics::display::{CGDisplay, kCGNullDirectDisplayID};
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 use pixpaste_core::{DisplayInfo, Rect2f, RgbaImage};
 use screencapturekit::CGImage;
+use screencapturekit::cg::CGRect;
 use screencapturekit::screenshot_manager::{CGImageExt, SCScreenshotManager};
 use screencapturekit::shareable_content::{SCDisplay, SCShareableContent};
 use screencapturekit::stream::configuration::{SCStreamConfiguration, color_space};
@@ -46,84 +54,82 @@ pub fn capture_window(window_id: u32, width: u32, height: u32) -> Result<RgbaIma
     RgbaImage::from_premultiplied(width, height, image.rgba_data().map_err(|e| e.to_string())?)
 }
 
-/// The displays as they were when last asked for. ScreenCaptureKit takes tens of
-/// milliseconds to describe them, which a capture need not wait for while they stay the same.
-static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
-
-#[derive(Clone)]
-struct Known {
-    layout: Vec<DisplayLayout>,
-    /// The primary one first.
-    displays: Arc<[SCDisplay]>,
+/// Geometry of an active drawable display read directly from CoreGraphics on any thread.
+#[derive(Debug, Clone, PartialEq)]
+struct ScreenDescriptor {
+    id: u32,
+    bounds: Rect2f,
+    is_primary: bool,
+    mirrors_display: u32,
 }
 
-/// Id, origin, size in points and scale, from the window server at once.
-type DisplayLayout = (u32, i32, i32, u32, u32, f32);
-
-fn current_layout() -> Result<Vec<DisplayLayout>, String> {
-    let layout = |m: &xcap::Monitor| {
-        Ok((
-            m.id()?,
-            m.x()?,
-            m.y()?,
-            m.width()?,
-            m.height()?,
-            m.scale_factor()?,
-        ))
-    };
-    xcap::Monitor::all()
-        .and_then(|monitors| monitors.iter().map(layout).collect())
-        .map_err(|e: xcap::XCapError| e.to_string())
+/// Filters out secondary mirrored displays and empty frames, placing the primary display first.
+fn select_drawable_displays(screens: Vec<ScreenDescriptor>) -> Vec<ScreenDescriptor> {
+    let mut list: Vec<ScreenDescriptor> = screens
+        .into_iter()
+        .filter(|s| {
+            s.mirrors_display == kCGNullDirectDisplayID
+                && s.bounds.width > 0.0
+                && s.bounds.height > 0.0
+        })
+        .collect();
+    list.sort_by_key(|s| !s.is_primary);
+    list
 }
 
-/// The displays to capture, from [`KNOWN`] if nothing about them changed.
-fn displays() -> Result<Arc<[SCDisplay]>, String> {
-    let layout = current_layout()?;
-    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(known) = known.as_ref().filter(|k| k.layout == layout) {
-        return Ok(Arc::clone(&known.displays));
-    }
+/// Queries active drawable displays via CoreGraphics (`CGGetActiveDisplayList` /
+/// `CGDisplayBounds`), safe to call from any thread without hopping to the AppKit main queue.
+fn active_screens() -> Result<Vec<ScreenDescriptor>, String> {
+    let ids = CGDisplay::active_displays()
+        .map_err(|err| format!("CGGetActiveDisplayList failed with code {err}"))?;
+    let raw = ids
+        .into_iter()
+        .map(|id| {
+            let display = CGDisplay::new(id);
+            let rect = display.bounds();
+            ScreenDescriptor {
+                id,
+                bounds: Rect2f::new(
+                    rect.origin.x,
+                    rect.origin.y,
+                    rect.size.width,
+                    rect.size.height,
+                ),
+                is_primary: display.is_main(),
+                mirrors_display: display.mirrors_display(),
+            }
+        })
+        .collect();
+    Ok(select_drawable_displays(raw))
+}
+
+fn fallback_sc_display(display_id: u32) -> Result<SCDisplay, String> {
     let content = SCShareableContent::get().map_err(|e| e.to_string())?;
-    let mut displays = content.displays();
-    if displays.is_empty() {
-        return Err("no active displays detected".to_owned());
-    }
-    // The primary display holds the origin of the global coordinates.
-    displays.sort_by_key(|d| !is_primary(d));
-    let displays: Arc<[SCDisplay]> = displays.into();
-    *known = Some(Known {
-        layout,
-        displays: Arc::clone(&displays),
-    });
-    Ok(displays)
+    content
+        .displays()
+        .into_iter()
+        .find(|d| d.display_id() == display_id)
+        .ok_or_else(|| format!("display {display_id} not found in SCShareableContent"))
 }
 
-/// Looks the displays up ahead of the first capture. Needs the screen recording permission.
+/// Warms both the CoreGraphics window-list IPC path and ScreenCaptureKit ahead of the first
+/// capture, without holding any locks that could block an immediate capture.
 pub fn prepare_capture() {
-    if let Err(e) = displays() {
-        log::warn!("The displays are not known yet: {e}");
+    super::windows::warm_window_list();
+    if let Err(e) = SCShareableContent::get() {
+        log::warn!("ScreenCaptureKit prewarm failed: {e}");
     }
 }
 
 /// Pictures of every display, taken at the same time, the primary one first.
 pub struct Frozen(Vec<(DisplayInfo, CGImage)>);
 
-pub fn freeze_displays() -> Result<Frozen, String> {
-    let freeze = |displays: Arc<[SCDisplay]>| {
-        at_once((0..displays.len()).map(|index| {
-            let displays = Arc::clone(&displays);
-            move || freeze_display(index, &displays[index])
-        }))
-        .map(Frozen)
-    };
-    freeze(displays()?).or_else(|e| {
-        log::warn!("Looking the displays up again: {e}");
-        *KNOWN.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        freeze(displays()?)
-    })
-}
-
 impl Frozen {
+    /// Global logical bounds of every captured display.
+    pub fn display_bounds(&self) -> Vec<Rect2f> {
+        self.0.iter().map(|(info, _)| info.bounds).collect()
+    }
+
     /// Reads the pixels out of the pictures.
     pub fn into_displays(self) -> Result<Vec<CapturedDisplay>, String> {
         at_once(self.0.into_iter().map(|(info, image)| {
@@ -135,6 +141,20 @@ impl Frozen {
             }
         }))
     }
+}
+
+pub fn freeze_displays() -> Result<Frozen, String> {
+    let screens = active_screens()?;
+    if screens.is_empty() {
+        return Err("no active displays detected".to_owned());
+    }
+    at_once(
+        screens
+            .into_iter()
+            .enumerate()
+            .map(|(index, screen)| move || freeze_display(index, screen)),
+    )
+    .map(Frozen)
 }
 
 /// Runs `jobs` at the same time and waits for them all. The user waits too, so they have
@@ -163,39 +183,37 @@ fn at_once<T: Send + 'static, F: FnOnce() -> Result<T, String> + Send + 'static>
         .collect()
 }
 
-fn is_primary(display: &SCDisplay) -> bool {
-    let origin = display.frame().origin;
-    origin.x == 0.0 && origin.y == 0.0
-}
-
-fn freeze_display(index: usize, display: &SCDisplay) -> Result<(DisplayInfo, CGImage), String> {
-    let frame = display.frame();
+fn freeze_display(
+    index: usize,
+    screen: ScreenDescriptor,
+) -> Result<(DisplayInfo, CGImage), String> {
+    let frame = CGRect::new(
+        screen.bounds.x,
+        screen.bounds.y,
+        screen.bounds.width,
+        screen.bounds.height,
+    );
     // As the screen shows it: a content filter leaves the shadows of windows out, whatever
     // `ignoreShadowsDisplay` says, so overlapping windows run together. It is slower too.
     let image = SCScreenshotManager::capture_image_in_rect(frame).or_else(|e| {
         log::info!("Capturing display {} without shadows: {e}", index + 1);
-        freeze_with_filter(display)
+        let sc_display = fallback_sc_display(screen.id)?;
+        freeze_with_filter(&sc_display)
     })?;
-    let scale = (image.width() as f64 / frame.size.width).max(1.0);
+    let scale = (image.width() as f64 / screen.bounds.width).max(1.0);
 
-    let is_primary = is_primary(display);
     let info = DisplayInfo {
-        id: display.display_id(),
-        name: if is_primary {
+        id: screen.id,
+        name: if screen.is_primary {
             "Main Display".to_owned()
         } else {
             format!("Display {}", index + 1)
         },
-        bounds: Rect2f::new(
-            frame.origin.x,
-            frame.origin.y,
-            frame.size.width,
-            frame.size.height,
-        ),
+        bounds: screen.bounds,
         scale_factor: scale,
         pixel_width: image.width() as u32,
         pixel_height: image.height() as u32,
-        is_primary,
+        is_primary: screen.is_primary,
     };
     Ok((info, image))
 }
@@ -218,4 +236,56 @@ fn freeze_with_filter(display: &SCDisplay) -> Result<CGImage, String> {
         .with_color_space_name(color_space::SRGB)
         .map_err(|e| e.to_string())?;
     SCScreenshotManager::capture_image(&filter, &config).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skips_mirrored_displays_and_puts_primary_first() {
+        let screens = vec![
+            ScreenDescriptor {
+                id: 2,
+                bounds: Rect2f::new(-1920.0, 0.0, 1920.0, 1080.0),
+                is_primary: false,
+                mirrors_display: kCGNullDirectDisplayID,
+            },
+            ScreenDescriptor {
+                id: 3,
+                bounds: Rect2f::new(0.0, 0.0, 1470.0, 956.0),
+                is_primary: false,
+                mirrors_display: 1, // secondary mirrored display -> must be skipped
+            },
+            ScreenDescriptor {
+                id: 1,
+                bounds: Rect2f::new(0.0, 0.0, 1470.0, 956.0),
+                is_primary: true,
+                mirrors_display: kCGNullDirectDisplayID,
+            },
+        ];
+        let ids: Vec<u32> = select_drawable_displays(screens)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids, [1, 2]);
+    }
+
+    #[test]
+    fn active_screens_works_off_main_thread_and_matches_cg_main_display() {
+        // Run explicitly on a worker thread to prove no main-thread dispatch is needed.
+        let screens = std::thread::spawn(active_screens)
+            .join()
+            .expect("worker thread should not panic")
+            .expect("CGDisplay::active_displays should succeed");
+        assert!(!screens.is_empty());
+        let main = CGDisplay::main();
+        let main_bounds = main.bounds();
+        assert_eq!(screens[0].id, main.id);
+        assert!(screens[0].is_primary);
+        assert_eq!(screens[0].bounds.x, main_bounds.origin.x);
+        assert_eq!(screens[0].bounds.y, main_bounds.origin.y);
+        assert_eq!(screens[0].bounds.width, main_bounds.size.width);
+        assert_eq!(screens[0].bounds.height, main_bounds.size.height);
+    }
 }

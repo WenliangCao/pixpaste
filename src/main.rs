@@ -105,8 +105,9 @@ fn run_macos_live_benchmark() -> std::process::ExitCode {
             }
         };
         let capture_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let display_bounds: Vec<Rect2f> = session.displays.iter().map(|d| d.info.bounds).collect();
         let started = Instant::now();
-        let windows = platform::list_windows().unwrap_or_default();
+        let windows = platform::list_windows(&display_bounds).unwrap_or_default();
         let windows_ms = started.elapsed().as_secs_f64() * 1000.0;
 
         let disp = &session.displays[0];

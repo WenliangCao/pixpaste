@@ -1,131 +1,205 @@
-//! On-screen window enumeration, front to back, through safe wrappers.
+//! On-screen window enumeration, front to back, through safe CoreGraphics / Foundation wrappers.
 //!
-//! ScreenCaptureKit describes every window in one call but lists them in no particular
-//! order, so the stacking order comes from the window server's own list (`xcap`).
+//! Calls `CGWindowListCopyWindowInfo` directly in one atomic snapshot (0.3–0.5 ms warm) so
+//! stacking order, bounds, layer, and real `kCGWindowAlpha` are always consistent without
+//! waiting on `SCShareableContent` or `xcap`.
 
-use std::collections::HashMap;
-
+use objc2::runtime::AnyObject;
+use objc2_core_foundation::CFType;
+use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID};
+use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, ns_string};
 use pixpaste_core::detect::WindowCandidate;
 use pixpaste_core::geometry::Rect2f;
-use screencapturekit::cg::CGRect;
-use screencapturekit::shareable_content::ContentSnapshot;
 
-/// Window ids from the frontmost to the backmost.
-pub fn stacking_order() -> Vec<u32> {
-    match xcap::Window::all() {
-        Ok(windows) => windows.iter().filter_map(|w| w.id().ok()).collect(),
-        Err(e) => {
-            log::warn!("Window stacking order unavailable: {e}");
-            Vec::new()
-        }
-    }
+/// Raw metadata read from one `CGWindowListCopyWindowInfo` dictionary.
+#[derive(Debug, Clone)]
+pub struct RawWindow {
+    pub id: u32,
+    pub owner_pid: i32,
+    pub owner_name: String,
+    pub title: String,
+    pub bounds: Rect2f,
+    pub layer: i32,
+    pub alpha: f64,
+    pub sharing_state: i32,
 }
 
-/// The windows of `snapshot` worth selecting, sorted by `order`. A window `order` does not
-/// name (it closed or opened between the two queries) is left out.
-pub fn candidates(snapshot: &ContentSnapshot, order: &[u32], own_pid: i32) -> Vec<WindowCandidate> {
-    let by_id: HashMap<u32, _> = snapshot.windows.iter().map(|w| (w.window_id, w)).collect();
-    // The Dock and similar helpers keep a clear window over a whole display, above every
-    // normal window. Selecting it would hide what is really under the pointer.
-    let is_screen_layer = |layer: i32, frame: CGRect| {
-        layer > 0 && snapshot.displays.iter().any(|d| covers(frame, d.frame))
-    };
+/// Enumerate visible windows of other apps, front to back, in global points.
+///
+/// `display_bounds` are used to drop system screen-covering layers (such as the Dock's
+/// layer-20 full-display window whose `kCGWindowAlpha` is still `1.0`).
+pub fn list_windows(display_bounds: &[Rect2f]) -> Result<Vec<WindowCandidate>, String> {
+    let raw = query_window_server()?;
+    Ok(filter_candidates(
+        &raw,
+        display_bounds,
+        std::process::id() as i32,
+    ))
+}
 
-    order
-        .iter()
-        .filter_map(|id| by_id.get(id))
+/// Warms CoreGraphics' window-list IPC path in the background so the first capture does not
+/// pay the ~60 ms per-process first-call cost.
+pub fn warm_window_list() {
+    let _ = CGWindowListCopyWindowInfo(
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
+        kCGNullWindowID,
+    );
+}
+
+fn query_window_server() -> Result<Vec<RawWindow>, String> {
+    let cf_array = CGWindowListCopyWindowInfo(
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
+        kCGNullWindowID,
+    )
+    .ok_or_else(|| "CGWindowListCopyWindowInfo returned null".to_owned())?;
+
+    // CFArray is toll-free bridged to NSArray; AnyObject::downcast_ref verifies the runtime class.
+    let cf_type: &CFType = cf_array.as_ref();
+    let obj: &AnyObject = cf_type.as_ref();
+    let ns_array = obj
+        .downcast_ref::<NSArray>()
+        .ok_or_else(|| "window list is not an NSArray".to_owned())?;
+
+    let mut out = Vec::with_capacity(ns_array.len());
+    for entry in ns_array.iter() {
+        let Some(dict) = entry.downcast_ref::<NSDictionary>() else {
+            continue;
+        };
+        if let Some(raw) = parse_window_dict(dict) {
+            out.push(raw);
+        }
+    }
+    Ok(out)
+}
+
+fn parse_window_dict(dict: &NSDictionary<AnyObject, AnyObject>) -> Option<RawWindow> {
+    let id = dict_number(dict, ns_string!("kCGWindowNumber"))?.unsignedIntValue();
+    let owner_pid = dict_number(dict, ns_string!("kCGWindowOwnerPID"))?.intValue();
+    let layer = dict_number(dict, ns_string!("kCGWindowLayer"))?.intValue();
+    let alpha = dict_number(dict, ns_string!("kCGWindowAlpha")).map_or(1.0, |n| n.doubleValue());
+    let sharing_state =
+        dict_number(dict, ns_string!("kCGWindowSharingState")).map_or(1, |n| n.intValue());
+    let owner_name = dict_string(dict, ns_string!("kCGWindowOwnerName")).unwrap_or_default();
+    let title = dict_string(dict, ns_string!("kCGWindowName")).unwrap_or_default();
+
+    let bounds_obj = dict.objectForKey(ns_string!("kCGWindowBounds"))?;
+    let bounds_dict = bounds_obj.downcast_ref::<NSDictionary>()?;
+    let x = dict_number(bounds_dict, ns_string!("X"))?.doubleValue();
+    let y = dict_number(bounds_dict, ns_string!("Y"))?.doubleValue();
+    let width = dict_number(bounds_dict, ns_string!("Width"))?.doubleValue();
+    let height = dict_number(bounds_dict, ns_string!("Height"))?.doubleValue();
+
+    Some(RawWindow {
+        id,
+        owner_pid,
+        owner_name,
+        title,
+        bounds: Rect2f::new(x, y, width, height),
+        layer,
+        alpha,
+        sharing_state,
+    })
+}
+
+fn dict_number(
+    dict: &NSDictionary<AnyObject, AnyObject>,
+    key: &NSString,
+) -> Option<objc2::rc::Retained<NSNumber>> {
+    dict.objectForKey(key)?.downcast::<NSNumber>().ok()
+}
+
+fn dict_string(dict: &NSDictionary<AnyObject, AnyObject>, key: &NSString) -> Option<String> {
+    let s = dict.objectForKey(key)?.downcast::<NSString>().ok()?;
+    Some(s.to_string())
+}
+
+/// Filters `raw` (already front to back) to selectable application windows.
+pub fn filter_candidates(
+    raw: &[RawWindow],
+    display_bounds: &[Rect2f],
+    own_pid: i32,
+) -> Vec<WindowCandidate> {
+    // The Dock and similar helpers keep a clear window over a whole display, above every
+    // normal window, with `kCGWindowAlpha == 1.0`. Selecting it would hide what is under
+    // the pointer.
+    let is_screen_layer =
+        |layer: i32, bounds: Rect2f| layer > 0 && display_bounds.iter().any(|d| covers(bounds, *d));
+
+    raw.iter()
         .filter_map(|w| {
-            let owner = w
-                .owning_app_index
-                .and_then(|i| snapshot.applications.get(i))?;
-            // Skip desktop wallpaper (< 0) and screen-saver / cursor overlays (>= 1000).
-            if owner.process_id == own_pid || !(0..1000).contains(&w.window_layer) {
-                return None;
-            }
-            if is_screen_layer(w.window_layer, w.frame) {
-                return None;
-            }
-            let bounds = Rect2f::new(
-                w.frame.origin.x,
-                w.frame.origin.y,
-                w.frame.size.width,
-                w.frame.size.height,
-            );
-            // System surfaces such as menu bar backdrops belong to the window server.
-            if bounds.width < 12.0
-                || bounds.height < 12.0
-                || owner.application_name == "Window Server"
+            // Skip non-shareable windows, own process, desktop wallpaper (< 0), and
+            // screen-saver / cursor overlays (>= 1000).
+            if w.sharing_state == 0
+                || w.owner_pid == own_pid
+                || !(0..1000).contains(&w.layer)
+                || w.alpha <= 0.05
             {
                 return None;
             }
+            if is_screen_layer(w.layer, w.bounds) {
+                return None;
+            }
+            // System surfaces such as menu bar backdrops belong to the window server.
+            if w.bounds.width < 12.0 || w.bounds.height < 12.0 || w.owner_name == "Window Server" {
+                return None;
+            }
             Some(WindowCandidate {
-                id: w.window_id,
-                owner_pid: owner.process_id,
-                owner_name: owner.application_name.clone(),
-                title: w.title.clone().unwrap_or_default(),
-                bounds,
-                layer: w.window_layer,
-                alpha: 1.0,
+                id: w.id,
+                owner_pid: w.owner_pid,
+                owner_name: w.owner_name.clone(),
+                title: w.title.clone(),
+                bounds: w.bounds,
+                layer: w.layer,
+                alpha: w.alpha,
             })
         })
         .collect()
 }
 
 /// Whether `outer` contains all of `inner`.
-fn covers(outer: CGRect, inner: CGRect) -> bool {
-    outer.origin.x <= inner.origin.x
-        && outer.origin.y <= inner.origin.y
-        && outer.origin.x + outer.size.width >= inner.origin.x + inner.size.width
-        && outer.origin.y + outer.size.height >= inner.origin.y + inner.size.height
+fn covers(outer: Rect2f, inner: Rect2f) -> bool {
+    outer.left() <= inner.left()
+        && outer.top() <= inner.top()
+        && outer.right() >= inner.right()
+        && outer.bottom() >= inner.bottom()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use screencapturekit::shareable_content::{
-        ApplicationSnapshot, DisplaySnapshot, WindowSnapshot,
-    };
 
-    fn window(id: u32, layer: i32, app: usize, side: f64) -> WindowSnapshot {
-        WindowSnapshot {
-            window_id: id,
-            window_layer: layer,
-            is_on_screen: true,
-            is_active: false,
-            frame: CGRect::new(10.0, 20.0, side, side),
-            title: None,
-            owning_app_index: Some(app),
-        }
-    }
-
-    fn app(pid: i32, name: &str) -> ApplicationSnapshot {
-        ApplicationSnapshot {
-            process_id: pid,
-            bundle_identifier: String::new(),
-            application_name: name.to_owned(),
+    fn raw(id: u32, layer: i32, pid: i32, owner: &str, side: f64) -> RawWindow {
+        RawWindow {
+            id,
+            owner_pid: pid,
+            owner_name: owner.to_owned(),
+            title: String::new(),
+            bounds: Rect2f::new(10.0, 20.0, side, side),
+            layer,
+            alpha: 1.0,
+            sharing_state: 1,
         }
     }
 
     #[test]
     fn follows_stacking_order_and_drops_unselectable_windows() {
-        let snapshot = ContentSnapshot {
-            applications: vec![
-                app(7, "Notes"),
-                app(42, "Pixpaste"),
-                app(1, "Window Server"),
-            ],
-            windows: vec![
-                window(1, 0, 0, 300.0),
-                window(2, 0, 0, 300.0),
-                window(3, 0, 1, 300.0),    // own process
-                window(4, 2000, 0, 300.0), // cursor overlay
-                window(5, 0, 0, 4.0),      // too small
-                window(6, 24, 2, 300.0),   // window server
-                window(7, 0, 0, 300.0),    // not in the stacking order
-            ],
-            ..Default::default()
-        };
-        let ids: Vec<u32> = candidates(&snapshot, &[6, 4, 3, 2, 5, 1], 42)
+        let windows = vec![
+            raw(6, 24, 1, "Window Server", 300.0), // window server
+            raw(4, 2000, 7, "Notes", 300.0),       // cursor overlay
+            raw(3, 0, 42, "Pixpaste", 300.0),      // own process
+            RawWindow {
+                alpha: 0.0,
+                ..raw(8, 0, 7, "Helper", 300.0)
+            }, // invisible alpha
+            RawWindow {
+                sharing_state: 0,
+                ..raw(9, 0, 7, "Private", 300.0)
+            }, // non-shareable
+            raw(2, 0, 7, "Notes", 300.0),
+            raw(5, 0, 7, "Notes", 4.0), // too small
+            raw(1, 0, 7, "Notes", 300.0),
+        ];
+        let ids: Vec<u32> = filter_candidates(&windows, &[], 42)
             .iter()
             .map(|w| w.id)
             .collect();
@@ -134,27 +208,17 @@ mod tests {
 
     #[test]
     fn a_clear_window_over_the_whole_display_does_not_hide_the_others() {
-        let display = CGRect::new(0.0, 0.0, 1470.0, 956.0);
-        let full = |id, layer| WindowSnapshot {
-            frame: display,
-            ..window(id, layer, 0, 0.0)
+        let display = Rect2f::new(0.0, 0.0, 1470.0, 956.0);
+        let full = |id, layer| RawWindow {
+            bounds: display,
+            ..raw(id, layer, 7, "Dock", 0.0)
         };
-        let snapshot = ContentSnapshot {
-            displays: vec![DisplaySnapshot {
-                display_id: 1,
-                width: 1470,
-                height: 956,
-                frame: display,
-            }],
-            applications: vec![app(7, "Dock")],
-            windows: vec![
-                full(1, 20),            // the Dock's
-                window(2, 3, 0, 300.0), // a floating panel stays selectable
-                full(3, 0),             // a full-screen app too
-            ],
-            ..Default::default()
-        };
-        let ids: Vec<u32> = candidates(&snapshot, &[1, 2, 3], 42)
+        let windows = vec![
+            full(1, 20),                 // the Dock's (alpha == 1.0, layer 20)
+            raw(2, 3, 7, "Dock", 300.0), // a floating panel stays selectable
+            full(3, 0),                  // a full-screen app too
+        ];
+        let ids: Vec<u32> = filter_candidates(&windows, &[display], 42)
             .iter()
             .map(|w| w.id)
             .collect();
