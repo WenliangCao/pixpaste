@@ -295,13 +295,25 @@ impl SelectionState {
                     let target = if shift {
                         let dx = pos.x - anchor.x;
                         let dy = pos.y - anchor.y;
-                        let side = dx.abs().max(dy.abs());
-                        Point2f::new(anchor.x + side * dx.signum(), anchor.y + side * dy.signum())
+                        let sx = dx.signum();
+                        let sy = dy.signum();
+                        let max_x = if sx >= 0.0 {
+                            (self.display_bounds.right() - anchor.x).max(0.0)
+                        } else {
+                            (anchor.x - self.display_bounds.left()).max(0.0)
+                        };
+                        let max_y = if sy >= 0.0 {
+                            (self.display_bounds.bottom() - anchor.y).max(0.0)
+                        } else {
+                            (anchor.y - self.display_bounds.top()).max(0.0)
+                        };
+                        let side = dx.abs().max(dy.abs()).min(max_x.min(max_y));
+                        Point2f::new(anchor.x + side * sx, anchor.y + side * sy)
                     } else {
                         pos
                     };
-                    let rect = Rect2f::from_points(anchor, self.clamp_point(target))
-                        .snap_to_pixel_grid(self.scale_factor);
+                    let rect = self
+                        .snap_inside_bounds(Rect2f::from_points(anchor, self.clamp_point(target)));
                     self.selection = Some(rect);
                 }
                 SelectionAction::Redraw
@@ -312,10 +324,11 @@ impl SelectionState {
             } => {
                 let dx = pos.x - drag_start.x;
                 let dy = pos.y - drag_start.y;
-                let moved = initial_rect
-                    .translate(dx, dy)
-                    .clamp_inside(self.display_bounds)
-                    .snap_to_pixel_grid(self.scale_factor);
+                let moved = self.snap_inside_bounds(
+                    initial_rect
+                        .translate(dx, dy)
+                        .clamp_inside(self.display_bounds),
+                );
                 self.selection = Some(moved);
                 SelectionAction::Redraw
             }
@@ -323,9 +336,9 @@ impl SelectionState {
                 handle,
                 initial_rect,
             } => {
-                let resized = Self::apply_resize(handle, initial_rect, pos)
-                    .clamp_inside(self.display_bounds)
-                    .snap_to_pixel_grid(self.scale_factor);
+                let resized = self.snap_inside_bounds(
+                    Self::apply_resize(handle, initial_rect, pos).clamp_inside(self.display_bounds),
+                );
                 self.selection = Some(resized);
                 SelectionAction::Redraw
             }
@@ -401,17 +414,18 @@ impl SelectionState {
         if let Some(sel) = self.selection {
             let next = if resize {
                 let min_step = 1.0 / self.scale_factor;
+                let max_w = (self.display_bounds.right() - sel.x).max(0.0);
+                let max_h = (self.display_bounds.bottom() - sel.y).max(0.0);
                 Rect2f::new(
                     sel.x,
                     sel.y,
-                    (sel.width + sx).max(min_step),
-                    (sel.height + sy).max(min_step),
+                    (sel.width + sx).clamp(min_step.min(max_w), max_w),
+                    (sel.height + sy).clamp(min_step.min(max_h), max_h),
                 )
-                .clamp_inside(self.display_bounds)
             } else {
                 sel.translate(sx, sy).clamp_inside(self.display_bounds)
             };
-            self.selection = Some(next.snap_to_pixel_grid(self.scale_factor));
+            self.selection = Some(self.snap_inside_bounds(next));
             SelectionAction::Redraw
         } else {
             self.cursor = self.clamp_point(Point2f::new(self.cursor.x + sx, self.cursor.y + sy));
@@ -449,11 +463,29 @@ impl SelectionState {
         Rect2f::from_points(Point2f::new(x0, y0), Point2f::new(x1, y1))
     }
 
+    /// Snap edges to physical pixel grid while staying strictly within `display_bounds`.
+    #[inline]
+    fn snap_inside_bounds(&self, rect: Rect2f) -> Rect2f {
+        rect.snap_to_pixel_grid(self.scale_factor)
+            .intersect(self.display_bounds)
+            .unwrap_or_else(|| rect.clamp_inside(self.display_bounds))
+    }
+
     #[inline]
     fn clamp_point(&self, p: Point2f) -> Point2f {
+        let x = if p.x.is_finite() {
+            p.x
+        } else {
+            self.display_bounds.left()
+        };
+        let y = if p.y.is_finite() {
+            p.y
+        } else {
+            self.display_bounds.top()
+        };
         Point2f::new(
-            p.x.clamp(self.display_bounds.left(), self.display_bounds.right()),
-            p.y.clamp(self.display_bounds.top(), self.display_bounds.bottom()),
+            x.clamp(self.display_bounds.left(), self.display_bounds.right()),
+            y.clamp(self.display_bounds.top(), self.display_bounds.bottom()),
         )
     }
 }

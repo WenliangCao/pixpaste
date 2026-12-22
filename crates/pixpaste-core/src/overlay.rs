@@ -90,9 +90,11 @@ impl OverlayState {
     /// The area being dragged out, inside the selection and on whole pixels.
     pub fn mosaic_draft(&self) -> Option<Rect2f> {
         let (from, to) = self.mosaic_drag?;
-        Rect2f::from_points(from, to)
-            .intersect(self.selection.selection?)
-            .map(|r| r.snap_to_pixel_grid(self.selection.scale_factor))
+        let sel = self.selection.selection?;
+        let clipped = Rect2f::from_points(from, to).intersect(sel)?;
+        clipped
+            .snap_to_pixel_grid(self.selection.scale_factor)
+            .intersect(sel)
     }
 
     /// The press ended: the area to cover, if it is at least a point on each side.

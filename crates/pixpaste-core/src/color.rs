@@ -84,8 +84,8 @@ impl RgbColor {
         }
         (
             h.round() as u16 % 360,
-            (s * 100.0).round() as u8,
-            (l * 100.0).round() as u8,
+            (s * 100.0).round().clamp(0.0, 100.0) as u8,
+            (l * 100.0).round().clamp(0.0, 100.0) as u8,
         )
     }
 }

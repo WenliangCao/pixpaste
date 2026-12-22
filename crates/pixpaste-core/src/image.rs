@@ -39,7 +39,10 @@ impl AsRef<[u8]> for SharedPixels {
 impl RgbaImage {
     /// Wraps `pixels`, which must be `width * height * 4` bytes of a non-empty image.
     pub fn new(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, String> {
-        let expected = width as usize * height as usize * 4;
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| format!("a {width}x{height} image overflows memory size"))?;
         if expected == 0 || pixels.len() != expected {
             return Err(format!(
                 "a {width}x{height} image takes {expected} bytes, not {}",
@@ -102,15 +105,24 @@ impl RgbaImage {
             ));
         }
         let (width, height) = (self.width, self.height);
-        let near_edge =
-            |x: u32, y: u32| x < edge || y < edge || x + edge >= width || y + edge >= height;
-        let frozen = self.pixels.as_chunks::<4>().0;
-        let alone = window.pixels.as_chunks::<4>().0;
+        let frozen_rows = self.pixels.chunks_exact(width as usize * 4);
+        let alone_rows = window.pixels.chunks_exact(width as usize * 4);
         let mut pixels = Vec::with_capacity(self.pixels.len());
-        for (i, (frozen, alone)) in frozen.iter().zip(alone).enumerate() {
-            let (x, y) = (i as u32 % width, i as u32 / width);
-            let from_window = alone[3] < 255 || near_edge(x, y);
-            pixels.extend_from_slice(if from_window { alone } else { frozen });
+        for (y, (f_row, a_row)) in frozen_rows.zip(alone_rows).enumerate() {
+            let y = y as u32;
+            let row_edge = y < edge || height.saturating_sub(y) <= edge;
+            for (x, (frozen, alone)) in f_row
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(a_row.as_chunks::<4>().0)
+                .enumerate()
+            {
+                let x = x as u32;
+                let from_window =
+                    row_edge || x < edge || width.saturating_sub(x) <= edge || alone[3] < 255;
+                pixels.extend_from_slice(if from_window { alone } else { frozen });
+            }
         }
         Self::new(width, height, pixels)
     }
@@ -181,7 +193,15 @@ impl RgbaImage {
         if rect.is_empty() {
             return Err("cannot crop an empty rectangle".to_owned());
         }
-        let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
+        let (Some(right), Some(bottom)) = (
+            rect.x.checked_add(rect.width),
+            rect.y.checked_add(rect.height),
+        ) else {
+            return Err(format!(
+                "crop from ({}, {}) by {}x{} overflows image bounds",
+                rect.x, rect.y, rect.width, rect.height
+            ));
+        };
         if right > self.width || bottom > self.height {
             return Err(format!(
                 "crop to ({right}, {bottom}) is outside the {}x{} image",

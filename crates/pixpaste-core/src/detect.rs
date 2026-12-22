@@ -721,8 +721,8 @@ impl DisplayDetector {
             let roi_tuple = (
                 roi_px_rect.x,
                 roi_px_rect.y,
-                roi_px_rect.x + roi_px_rect.width,
-                roi_px_rect.y + roi_px_rect.height,
+                roi_px_rect.x.saturating_add(roi_px_rect.width),
+                roi_px_rect.y.saturating_add(roi_px_rect.height),
             );
             for (x0, y0, x1, y1, score) in
                 idx.detect_enclosing_regions(cursor_px, roi_tuple, full_buf)
