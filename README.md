@@ -2,7 +2,7 @@
 
 **Pixpaste** is an ultra-lightweight, native, future-open-source screenshot and screen-pinning tool built with **Rust**, **Native Shell (NSH)**, and macOS system services (`ScreenCaptureKit`, Accessibility) reached only through safe interfaces: the repository contains no `unsafe` code, and `unsafe_code = "forbid"` keeps it that way.
 
-Designed as a modern, open, first-principles alternative to Snipaste — preserving its effortless capture, smart auto-selection, and floating pin ergonomics while slashing idle memory footprint by **~11×** (`14 MB` vs Snipaste's `154–184 MB` on Apple Silicon).
+Designed as a modern, open, first-principles alternative to Snipaste — preserving its effortless capture, smart auto-selection, and floating pin ergonomics with a smaller idle footprint (`14.5 MB` vs Snipaste's `37.7 MB`, both freshly launched on Apple Silicon; see the [comparison](docs/benchmarks/2026-12-21-snipaste/README.md)).
 
 ## Phase 1 Features
 
@@ -22,7 +22,7 @@ Designed as a modern, open, first-principles alternative to Snipaste — preserv
   - Opens at exact captured screen coordinates (zero visual jump), dragging by the system, scroll-to-zoom (`25%–500%`), `Option + Scroll` opacity (`20%–100%`), double-click / `Esc` / `⌘W` to close, and native right-click menu.
 - **Extreme Efficiency**:
   - Pure Rust + NSH (`default-features = false`, zero JS VM, zero WebView, menu-bar accessory app).
-  - **14 MB** idle physical footprint, **0.0%** idle CPU. After a capture macOS keeps about 40 MB cached for reuse; it does not grow with further captures.
+  - **14 MB** idle physical footprint, **0.0%** idle CPU. Known issue in 0.1.0: each capture keeps about 21 MB on this display, up to about 820 MB, until the app quits.
 
 ## Keyboard Shortcuts
 
