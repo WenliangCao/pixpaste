@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use nsh_core::element::after_render;
 use nsh_core::element::desktop::current_window;
 use nsh_core::prelude::*;
 
@@ -33,6 +34,7 @@ pub fn focus_with_window(surface: ElementRef) {
             surface.focus();
         }
     });
-    // Once it is mounted: before, there is nothing to focus.
-    spawn(async move { surface.focus() });
+    // Once it is mounted (before, there is nothing to focus) but in the same frame: a task
+    // runs a frame later, and a key pressed until then goes nowhere.
+    after_render(move || surface.focus());
 }

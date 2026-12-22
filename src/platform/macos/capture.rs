@@ -23,6 +23,12 @@ use crate::session::CapturedDisplay;
 /// The window `window_id` alone, `width` x `height` pixels, without its shadow and with
 /// whatever is behind it left clear. Fails if the window is gone or the size differs.
 pub fn capture_window(window_id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
+    let gone = || format!("window {window_id} is no longer on screen");
+    // Asked of the window server first, which answers at once: ScreenCaptureKit takes long
+    // to describe the screen, up to 30 s when the system is busy, and the user waits.
+    if !super::windows::is_on_screen(window_id)? {
+        return Err(gone());
+    }
     let content = SCShareableContent::create()
         .with_on_screen_windows_only(true)
         .get()
@@ -31,7 +37,7 @@ pub fn capture_window(window_id: u32, width: u32, height: u32) -> Result<RgbaIma
         .windows()
         .into_iter()
         .find(|w| w.window_id() == window_id)
-        .ok_or_else(|| format!("window {window_id} is no longer on screen"))?;
+        .ok_or_else(gone)?;
     let filter = SCContentFilter::create()
         .with_window(&window)
         .build()

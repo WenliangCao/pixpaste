@@ -37,6 +37,11 @@ pub fn list_windows(display_bounds: &[Rect2f]) -> Result<Vec<WindowCandidate>, S
     ))
 }
 
+/// Whether window `id` is still on the screen.
+pub fn is_on_screen(id: u32) -> Result<bool, String> {
+    Ok(query_window_server()?.iter().any(|w| w.id == id))
+}
+
 /// Warms CoreGraphics' window-list IPC path in the background so the first capture does not
 /// pay the ~60 ms per-process first-call cost.
 pub fn warm_window_list() {
