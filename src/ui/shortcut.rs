@@ -10,7 +10,7 @@ use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 
 use super::keys::key_code;
-use super::tokens::{Motion, TextSize, ui_tokens};
+use super::tokens::{Motion, TextSize, focus_ring, ui_tokens};
 
 /// How the system writes `stroke` (`"alt+a"` is `⌥A` on macOS).
 pub fn shortcut_label(stroke: &str) -> String {
@@ -115,7 +115,8 @@ pub fn shortcut_field(
         .transition_colors()
         .duration(Motion::INSTANT)
         .hover(|s| s.bg(move || ui_tokens().secondary))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
+        .active(|s| s.bg(move || ui_tokens().secondary_hover))
+        .focus_visible(focus_ring)
         .child(
             text(move || {
                 if recording.get() {

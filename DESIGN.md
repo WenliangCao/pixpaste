@@ -68,7 +68,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 - `icon`: Unified SVG icon renderer (`IconName`, `IconSize`).
 - `button`: `Button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Sm`, `Md`) and `IconButton` wrapping `nsh_base::button()`; the toolbar's `toolbar_button`, and `toolbar_toggle` for a tool that is on or off, wrapping `nsh_base::toggle()`.
 - `switch`: Styled `Switch` wrapping `nsh_base::switch()` with fully styled track & thumb parts.
-- `select`: Styled `Select` wrapping `nsh_base::select()` with styled trigger, glass/popover popup, and focus/selected item states.
+- `select`: Styled `Select` wrapping `nsh_base::select()` with styled trigger and popup, a wash on the highlighted item and a check on the chosen one.
 - `tabs`: `tab_bar`, a segmented control wrapping `nsh_base::tabs()`.
 - `shortcut`: `shortcut_field` records a global shortcut from the keys pressed; `shortcut_label` writes one as the system does.
 - `badge`: `StatusBadge` (`Success`, `Warning`, `Neutral`, `Accent`) and `Kbd` shortcut keycap.
@@ -79,9 +79,9 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 
 | Token | Duration | Easing | Usage |
 | --- | --- | --- | --- |
-| `INSTANT` | `120ms` | ease-out | Hover wash, border highlight, color state change |
-| `FAST` | `160ms` | soft settle | Button press scale (`0.96` / `0.95` icon), switch thumb slide |
-| `BASE` | `220ms` | ease-in-out | Tab selection switch, floating toolbar reveal/hide |
+| `INSTANT` | `120ms` | ease-out | Hover wash, press scale (`0.96` / `0.95` icon), border highlight, color state change, a popup going |
+| `FAST` | `160ms` | soft settle | Switch thumb slide |
+| `BASE` | `220ms` | ease-in-out | Floating toolbar and select popup reveal |
 | `SLOW` | `300ms` | ease-out | Modal/sheet entrance, permission card reveal |
 
 ## 7. Motion Inventory (Per Screen)
@@ -91,7 +91,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 | State Change | Tool & Tokens | Reduced Motion |
 | --- | --- | --- |
 | Hover on toolbar actions (Pin, Save, Copy, Cancel) | Transition `INSTANT` (120ms) translucent hover wash | Instant color change |
-| Press on toolbar actions | Transition `FAST` (160ms), scale `0.96` + deepened wash | Color change only, scale stays `1.0` |
+| Press on toolbar actions | Transition `INSTANT` (120ms), scale `0.96` + deepened wash | Color change only, scale stays `1.0` |
 | Floating Action Toolbar appears when selection settles | `Motion::rise()`: opacity + 4pt rise (`BASE` 220ms). It leaves at once, and follows a moved selection without lag | Instant show/hide |
 | Selection rect & magnifier tracking cursor | **No animation (deliberate)** — 1:1 raw 120Hz cursor lock; smoothing would add unacceptable latency to pixel-exact selection | N/A |
 | Smart-detected candidate highlight changes | **No animation (deliberate)** — the outline jumps to the target for instant feedback | N/A |
@@ -103,13 +103,13 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 
 | State Change | Tool & Tokens | Reduced Motion |
 | --- | --- | --- |
-| Tab hover & press | Transition `INSTANT` (120ms) wash; `FAST` (160ms) press scale `0.98` | Instant fill |
+| Tab hover & press | Transition `INSTANT` (120ms) wash and press scale `0.98` | Instant fill |
 | Active tab indicator / selected tab background | One highlight slides to the chosen tab (`nsh_base`'s own spring); its icon & label change color, transition `INSTANT` (120ms) | The highlight jumps |
 | Switch toggle (smart detection, pin options, launch at login) | `nsh_base::switch()` track color + thumb translate (`FAST` 160ms) | Instant position |
 | Shortcut recording starts and ends | Border & text color transition (`INSTANT` 120ms); the keys held show at once | Instant color change |
-| Select popup open/close (save format, save behavior) | `nsh_base::select()` popup fade & slight rise (`BASE` 220ms) | Instant show/hide |
+| Select popup open/close (save format, save behavior) | `nsh_base::select()` popup fades in and rises 4pt (`BASE` 220ms), fades out (`INSTANT` 120ms) | Instant show/hide |
 | Permission status badge refresh (Missing ↔ Granted) | Color & label transition (`BASE` 220ms) | Instant swap |
-| Buttons (Open System Settings, Choose Folder, Reset Defaults) | Hover wash `INSTANT` (120ms), press scale `0.96` `FAST` (160ms) | Color change only |
+| Buttons (Open System Settings, Choose Folder, Reset Defaults) | Hover wash and press scale `0.96`, `INSTANT` (120ms) | Color change only |
 
 ### C. Pinned Image Window (`src/screens/pin_window.rs`)
 
@@ -122,7 +122,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 
 ## 8. Accessibility & Keyboard Contract
 
-- Every toolbar and settings control uses `nsh_base` semantic primitives (`button`, `switch`, `select`, `tabs`) with explicit `accessibility_label` on icon-only controls and visible `focus_visible` ring (`2pt` `theme().ring`).
+- Every toolbar and settings control uses `nsh_base` semantic primitives (`button`, `switch`, `select`, `tabs`) with explicit `accessibility_label` on icon-only controls and visible `focus_visible` ring (`focus_ring`: `2pt` of the accent, `1pt` off the control).
 - Capture mode is 100% keyboard-operable:
   - `F1` (configurable): Start capture
   - `Tab` / `Shift+Tab` (or scroll wheel while hovering): Cycle smart-detected hierarchy (element ↔ container ↔ window ↔ screen)
@@ -148,7 +148,8 @@ Last run on 2026-12-22, macOS 27, one Retina display. The overlay and the permis
 - [x] Permission prompt and capture toolbar in light and dark
 - [x] Zero raw hex colors, literal text sizes and `nsh_base` controls in `src/screens/`
 - [x] Capture overlay: smart candidate, dimming, size badge and magnifier, checked on a real capture
-- [ ] Every `nsh_base` part styled: resting states checked; hover, pressed and focus not checked one by one
-- [ ] Motion inventory and reduced motion on the running app
+- [x] Every `nsh_base` part styled: hover, pressed and focus on the settings window and the capture toolbar, light and dark. The toolbar takes no keyboard focus: its actions have keys of their own
+- [x] Motion inventory and reduced motion on the running app. Of the mosaic toggle and the border of a pin only the end states were caught, not the 120ms between; the permission badge was not seen changing
 - [x] Mouse drag on the real overlay and on a real pin, and a double click that closes the pin
-- [ ] Several displays, and the real save dialog
+- [x] The real save dialog: cancelled, and a PNG saved
+- [ ] Several displays

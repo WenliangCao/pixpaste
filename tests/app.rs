@@ -268,6 +268,20 @@ fn the_mosaic_tool_covers_a_dragged_area_until_command_z() {
 }
 
 #[test]
+fn a_press_on_the_toolbar_leaves_the_keys_to_the_capture() {
+    let mut app = start_desktop::<OverlayPreview>();
+    app.wait_for(OVERLAY).unwrap();
+    app.drag(OVERLAY, Point::default(), DragOptions::default())
+        .unwrap();
+    app.press("打码").unwrap();
+    // The first clears the selection, the second leaves.
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("打码", Duration::from_secs(2)).unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone(OVERLAY, Duration::from_secs(2)).unwrap();
+}
+
+#[test]
 fn saving_asks_where_and_takes_the_format_from_the_name_chosen() {
     let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("saved-capture-{}.jpg", std::process::id()));
