@@ -4,8 +4,10 @@ use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use nsh_app_pixpaste::screens::settings::settings_view;
 use nsh_app_pixpaste::session::{CaptureSession, CapturedDisplay, PinImageData};
 use nsh_app_pixpaste::state::AppStore;
+use nsh_app_pixpaste::update::{NewVersion, UpdateState};
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
@@ -377,4 +379,64 @@ fn closing_the_window_during_a_recording_ends_it_cleanly() {
     app.wait_for_gone("按下快捷键", Duration::from_secs(2))
         .unwrap();
     assert!(!PANICKED.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
+fn the_versions_of_the_package_and_the_crate_agree() {
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../nsh.json")).unwrap();
+    assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
+}
+
+/// The settings of an installed release that found version 9.9.9, and a button for each
+/// step of the update after that.
+#[component]
+fn UpdatePreview() -> impl IntoElement {
+    let store = AppStore::new();
+    let updater = store.updater;
+    updater.new_version.set(NewVersion {
+        version: "9.9.9".to_owned(),
+        notes: "贴图更清楚".to_owned(),
+    });
+    updater.state.set(UpdateState::Idle);
+    let steps = [
+        ("found", UpdateState::Found { installable: true }),
+        ("read-only", UpdateState::Found { installable: false }),
+        ("downloading", UpdateState::Downloading { percent: 43 }),
+        ("ready", UpdateState::Ready),
+        ("newest", UpdateState::UpToDate),
+    ];
+    view()
+        .flex_1()
+        .child(view().flex_row().children(steps.map(|(name, state)| {
+            view()
+                .label(name)
+                .on_press(move |_: &PressEvent| updater.state.set(state.clone()))
+                .child(text(name))
+        })))
+        .child(settings_view(store))
+}
+
+#[test]
+fn an_update_offers_what_can_be_done_at_each_step() {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<UpdatePreview>())).unwrap();
+    app.wait_for("检查更新").unwrap();
+    app.wait_for("label:自动检查更新").unwrap();
+    let gone = Duration::from_secs(2);
+
+    app.press("label:read-only").unwrap();
+    app.wait_for("要更新到 9.9.9，先把 Pixpaste 移到「应用程序」文件夹")
+        .unwrap();
+    app.wait_for_gone("检查更新", gone).unwrap();
+    app.press("label:found").unwrap();
+    app.wait_for("更新到 9.9.9").unwrap();
+    app.wait_for("贴图更清楚").unwrap();
+    app.press("label:downloading").unwrap();
+    app.wait_for("正在下载 43%").unwrap();
+    app.wait_for_gone("更新到 9.9.9", gone).unwrap();
+    app.press("label:ready").unwrap();
+    app.wait_for("重新启动以更新").unwrap();
+    app.press("label:newest").unwrap();
+    app.wait_for("已是最新版本").unwrap();
+    app.wait_for("检查更新").unwrap();
+    app.wait_for_gone("贴图更清楚", gone).unwrap();
 }

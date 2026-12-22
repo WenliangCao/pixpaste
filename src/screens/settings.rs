@@ -10,10 +10,11 @@ use crate::platform;
 use crate::session::default_save_dir;
 use crate::state::{AppStore, ShortcutStatus};
 use crate::ui::{
-    BadgeTone, ButtonSize, ButtonVariant, IconName, TextSize, action_button, card, detail_text,
-    kbd, section_header, select_field, separator, setting_row, setting_row_with, shortcut_field,
-    status_badge, switch_control, tab_bar, ui_tokens,
+    BadgeTone, ButtonSize, ButtonVariant, IconName, Motion, TextSize, action_button, card,
+    detail_text, kbd, section_header, select_field, separator, setting_row, setting_row_with,
+    shortcut_field, status_badge, switch_control, tab_bar, ui_tokens,
 };
+use crate::update::UpdateState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SettingsTab {
@@ -148,10 +149,9 @@ fn general_tab(store: AppStore) -> impl IntoElement {
                         move || store.launch_at_login_enabled.get(),
                         move |v| store.toggle_launch_at_login(v),
                     ),
-                ))
-                .child(separator())
-                .child(setting_row("版本", detail_text(env!("CARGO_PKG_VERSION")))),
+                )),
         )
+        .child(version_card(store))
         .child(section_header("截图中的按键"))
         .child(
             card()
@@ -164,6 +164,132 @@ fn general_tab(store: AppStore) -> impl IntoElement {
                         .children(pair.iter().map(|(keys, action)| key_hint(keys, action)))
                 })),
         )
+}
+
+/// The version that runs, and the way to a newer one.
+fn version_card(store: AppStore) -> impl IntoElement {
+    let updater = store.updater;
+    let updates = updater.state.get_untracked() != UpdateState::Unavailable;
+    let new_version = move || updater.new_version.with(|v| v.version.clone());
+    let notes = move || updater.new_version.with(|v| v.notes.clone());
+    let offered = move || {
+        matches!(
+            updater.state.get(),
+            UpdateState::Found { .. } | UpdateState::Downloading { .. } | UpdateState::Ready
+        )
+    };
+
+    card()
+        .child(setting_row_with(
+            "版本",
+            detail_text(env!("CARGO_PKG_VERSION")),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(when(
+                    move || updater.state.get() == UpdateState::UpToDate,
+                    || come_in().child(detail_text("已是最新版本")),
+                ))
+                .child(when(
+                    move || {
+                        matches!(
+                            updater.state.get(),
+                            UpdateState::Idle | UpdateState::UpToDate
+                        )
+                    },
+                    move || {
+                        action_button(
+                            "检查更新",
+                            ButtonVariant::Secondary,
+                            ButtonSize::Sm,
+                            None,
+                            move || store.check_for_update(),
+                        )
+                    },
+                ))
+                .child(when(
+                    move || busy_text(&updater.state.get()).is_some(),
+                    move || {
+                        let label = move || busy_text(&updater.state.get()).unwrap_or_default();
+                        come_in().child(detail_text(label))
+                    },
+                ))
+                .child(when(
+                    move || updater.state.get() == UpdateState::Found { installable: true },
+                    move || {
+                        come_in().child(action_button(
+                            move || format!("更新到 {}", new_version()),
+                            ButtonVariant::Primary,
+                            ButtonSize::Sm,
+                            None,
+                            move || store.download_update(),
+                        ))
+                    },
+                ))
+                .child(when(
+                    move || updater.state.get() == UpdateState::Ready,
+                    move || {
+                        come_in().child(action_button(
+                            "重新启动以更新",
+                            ButtonVariant::Primary,
+                            ButtonSize::Sm,
+                            None,
+                            move || store.install_update(),
+                        ))
+                    },
+                )),
+        ))
+        .child(when(
+            move || updater.state.get() == UpdateState::Found { installable: false },
+            move || {
+                note(move || {
+                    let version = new_version();
+                    format!("要更新到 {version}，先把 Pixpaste 移到「应用程序」文件夹")
+                })
+            },
+        ))
+        .child(when(
+            move || offered() && !notes().is_empty(),
+            move || note(notes),
+        ))
+        .child(when(
+            move || updates,
+            move || {
+                view().child(separator()).child(setting_row(
+                    "自动检查更新",
+                    switch_control(
+                        "自动检查更新",
+                        move || store.config.with(|c| c.auto_check_updates),
+                        move |v| store.update_config(|c| c.auto_check_updates = v),
+                    ),
+                ))
+            },
+        ))
+}
+
+/// What the update is doing, while there is nothing to press.
+fn busy_text(state: &UpdateState) -> Option<String> {
+    match state {
+        UpdateState::Checking => Some("正在检查…".to_owned()),
+        UpdateState::Downloading { percent } => Some(format!("正在下载 {percent}%")),
+        UpdateState::Installing => Some("正在安装…".to_owned()),
+        _ => None,
+    }
+}
+
+/// Holds what a new step of the update shows.
+fn come_in() -> View {
+    let rise = Motion::rise();
+    view().bind_motion(&rise)
+}
+
+/// Lines under the row of the version.
+fn note(content: impl IntoReactive<SharedString>) -> impl IntoElement {
+    come_in()
+        .px(px(14.0))
+        .pb(px(11.0))
+        .child(detail_text(content))
 }
 
 fn capture_tab(store: AppStore) -> impl IntoElement {

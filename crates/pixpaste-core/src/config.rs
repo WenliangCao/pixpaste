@@ -131,6 +131,8 @@ pub struct AppConfig {
     pub pin_double_click_close: bool,
     /// Allow scroll wheel to zoom pinned images.
     pub pin_scroll_zoom: bool,
+    /// Look for a new version at start and once a day.
+    pub auto_check_updates: bool,
 }
 
 impl Default for AppConfig {
@@ -150,6 +152,7 @@ impl Default for AppConfig {
             pin_shadow: true,
             pin_double_click_close: true,
             pin_scroll_zoom: true,
+            auto_check_updates: true,
         }
     }
 }

@@ -7,6 +7,10 @@
   "singleInstance": true,
   "rust": ".",
   "root": "App",
+  "updater": {
+    "github": "WenliangCao/pixpaste",
+    "publicKey": "WW/0arAj9MWG4yNMajp0WzytQq3ElHNsh5JC1XY0xak="
+  },
   "application": {
     "quitMode": "explicit"
   },
@@ -21,6 +25,12 @@
     "application": true,
     "clipboard": true,
     "picker": true,
+    "network": {
+      "http": [
+        { "host": "github.com", "methods": ["GET"], "schemes": ["https"], "pathPrefixes": ["/WenliangCao/pixpaste/releases"] },
+        { "host": "*.githubusercontent.com", "methods": ["GET"], "schemes": ["https"] }
+      ]
+    },
     "windows": {
       "overlay": true,
       "levels": ["normal", "floating", "aboveDock", "screenSaver"]
