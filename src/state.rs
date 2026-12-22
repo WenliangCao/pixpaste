@@ -2,7 +2,6 @@
 //! permissions, capture session lifecycle, floating pin windows, and global shortcuts.
 
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,10 +18,11 @@ use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
-use pixpaste_core::RgbaImage;
 use pixpaste_core::config::{AppConfig, ImageFormat, SaveBehavior};
 use pixpaste_core::geometry::{Point2f, Rect2f};
 use pixpaste_core::platform::PermissionStatus;
+use pixpaste_core::{RgbaImage, WindowCandidate};
+use tokio::sync::oneshot;
 
 use crate::platform;
 use crate::screens;
@@ -88,6 +88,9 @@ pub struct AppStore {
     /// What went wrong last, until the next capture or change of a setting.
     pub last_error: Signal<Option<SharedString>>,
     pub pin_count: Signal<usize>,
+    /// The windows on the screen when the current capture froze it, front to back in global
+    /// points. They come a moment after its overlay opens.
+    pub windows: Signal<Vec<WindowCandidate>>,
     active_overlay: Signal<Option<ActiveOverlay>>,
     active_pins: Signal<Vec<ActivePin>>,
     /// The latest registration of the capture shortcut; earlier ones answer late.
@@ -109,6 +112,7 @@ impl AppStore {
             launch_at_login_enabled: signal(false),
             last_error: signal(None),
             pin_count: signal(0),
+            windows: signal(Vec::new()),
             active_overlay: signal(None),
             active_pins: signal(Vec::new()),
             shortcut_attempt: signal(0),
@@ -245,7 +249,14 @@ impl AppStore {
 
         let visual_regions = self.config.with_untracked(|c| c.detect_visual_regions);
         match CaptureSession::capture(visual_regions) {
-            Ok(session) => self.open_overlay(session, platform::pointer_position()),
+            Ok(mut session) => {
+                let (id, windows) = (session.id, session.windows.take());
+                self.windows.set(Vec::new());
+                self.open_overlay(session, platform::pointer_position());
+                if let Some(windows) = windows {
+                    self.suggest_windows(id, windows);
+                }
+            }
             Err(err) => {
                 log::error!("Capture failed: {err}");
                 self.report_error(format!("截图失败: {err}"));
@@ -253,10 +264,31 @@ impl AppStore {
         }
     }
 
+    /// Suggests `windows` in capture `session_id` once they are listed.
+    fn suggest_windows(
+        self,
+        session_id: u64,
+        windows: oneshot::Receiver<Result<Vec<WindowCandidate>, String>>,
+    ) {
+        self.owner.run(|| {
+            spawn(async move {
+                let is_open = |o: &Option<ActiveOverlay>| {
+                    o.as_ref().is_some_and(|o| o.session_id == session_id)
+                };
+                match windows.await {
+                    Ok(Ok(windows)) if self.active_overlay.with_untracked(is_open) => {
+                        self.windows.set(windows);
+                    }
+                    Ok(Err(e)) => log::warn!("Windows are not suggested: {e}"),
+                    _ => {}
+                }
+            });
+        });
+    }
+
     /// Cover every display of `session` with its frozen picture, to select a region.
     /// The keyboard goes to the display `pointer` (in global points) is on.
     pub fn open_overlay(self, session: CaptureSession, pointer: Option<Point2f>) {
-        let session = Rc::new(session);
         let focused = pointer
             .and_then(|at| {
                 let on_it = |d: &Arc<CapturedDisplay>| d.info.bounds.contains(at);
@@ -267,7 +299,7 @@ impl AppStore {
 
         for (index, display) in session.displays.iter().enumerate() {
             let info = &display.info;
-            let (session, display) = (Rc::clone(&session), Arc::clone(display));
+            let display = Arc::clone(display);
             let win_id = format!("pixpaste-capture-{}-{index}", session.id);
             let mut attrs = WindowAttributes::default();
             attrs.frame = Some(WindowFrameStyle::None);
@@ -282,14 +314,15 @@ impl AppStore {
             attrs.maximizable = Some(false);
             attrs.closable = Some(true);
             attrs.focusable = Some(true);
-            attrs.activate = Some(true);
+            // The app in front stays as it was captured, and the overlay shows sooner.
+            attrs.activate = Some(false);
             attrs.close_on_escape = Some(false); // The first Esc only clears the selection.
             attrs.close_on_blur = Some(false);
 
             let win = open_window(
                 app_window()
                     .id(win_id)
-                    .kind(WindowKind::Overlay)
+                    .kind(WindowKind::Panel)
                     .default_position(WindowPosition::At(point(
                         px(info.bounds.x as f32),
                         px(info.bounds.y as f32),
@@ -303,7 +336,6 @@ impl AppStore {
                         screens::capture_overlay::capture_overlay_view(
                             self,
                             Arc::clone(&display),
-                            &session.windows,
                             pointer,
                         )
                     }),

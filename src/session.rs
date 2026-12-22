@@ -3,10 +3,11 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use pixpaste_core::mosaic::{BLOCK_POINTS, mosaic, random_seed};
-use pixpaste_core::platform::CaptureMetrics;
 use pixpaste_core::{DisplayInfo, PixelRect, Rect2f, RgbaImage, VisualEdgeIndex, WindowCandidate};
+use tokio::sync::oneshot;
 
 use crate::platform;
 
@@ -136,9 +137,8 @@ impl PartialEq for Mosaic {
 pub struct CaptureSession {
     pub id: u64,
     pub displays: Vec<Arc<CapturedDisplay>>,
-    /// Front to back, in global points.
-    pub windows: Vec<WindowCandidate>,
-    pub metrics: CaptureMetrics,
+    /// The windows on the screen, front to back in global points, once they are listed.
+    pub windows: Option<oneshot::Receiver<Result<Vec<WindowCandidate>, String>>>,
 }
 
 /// One floating pinned image. Its window owns it, so closing the pin frees it.
@@ -155,47 +155,45 @@ impl CaptureSession {
     /// Freezes every display. With `visual_regions`, their edge indexes are built in the
     /// background, so the overlay shows without waiting for them.
     pub fn capture(visual_regions: bool) -> Result<Self, String> {
-        let platform::Screens {
-            displays,
-            windows,
-            metrics,
-        } = platform::capture_screens()?;
-        let session = Self::new(displays, windows, metrics);
+        let started = Instant::now();
+        let frozen = platform::freeze_displays()?;
+        // Asked for as soon as the picture is taken, and awaited only once it shows.
+        let (found, windows) = oneshot::channel();
+        spawn_worker("pixpaste-windows", move || {
+            let _ = found.send(platform::list_windows());
+        });
+        let mut session = Self::new(frozen.into_displays()?);
+        session.windows = Some(windows);
         if visual_regions {
             for display in &session.displays {
                 let display = Arc::clone(display);
-                // Without the thread, regions are only not suggested.
-                if let Err(e) = std::thread::Builder::new()
-                    .name("pixpaste-edges".into())
-                    .spawn(move || {
-                        display.build_visual_index();
-                    })
-                {
-                    log::warn!("Visual regions are unavailable: {e}");
-                }
+                spawn_worker("pixpaste-edges", move || {
+                    display.build_visual_index();
+                });
             }
         }
         log::info!(
-            "Capture #{}: {} display(s) in {:.1} ms, windows in {:.1} ms",
+            "Capture #{}: {} display(s) in {:.1} ms",
             session.id,
             session.displays.len(),
-            session.metrics.capture_ms,
-            session.metrics.window_enum_ms
+            started.elapsed().as_secs_f64() * 1000.0
         );
         Ok(session)
     }
 
-    pub fn new(
-        displays: Vec<CapturedDisplay>,
-        windows: Vec<WindowCandidate>,
-        metrics: CaptureMetrics,
-    ) -> Self {
+    pub fn new(displays: Vec<CapturedDisplay>) -> Self {
         Self {
             id: next_id(),
             displays: displays.into_iter().map(Arc::new).collect(),
-            windows,
-            metrics,
+            windows: None,
         }
+    }
+}
+
+/// Runs `job` on a thread of its own. Without it, less is suggested to select, no more.
+fn spawn_worker(name: &str, job: impl FnOnce() + Send + 'static) {
+    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(job) {
+        log::warn!("{name} did not start: {e}");
     }
 }
 

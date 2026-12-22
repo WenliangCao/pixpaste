@@ -42,8 +42,12 @@ pub fn capabilities() -> Capabilities {
 pub fn App() -> impl IntoElement {
     set_quit_mode(QuitMode::Explicit);
 
+    platform::disable_window_animations();
     let store = AppStore::new();
     store.register_configured_shortcut();
+    if store.permissions.with_untracked(|p| p.screen_recording) {
+        std::thread::spawn(platform::prepare_capture);
+    }
 
     let tray_icon_uri = svg_data_uri(TRAY_ICON_SVG);
 

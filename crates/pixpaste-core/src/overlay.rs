@@ -43,6 +43,12 @@ impl OverlayState {
         }
     }
 
+    /// Takes `windows`, front to back in global points, for those on the screen; they show
+    /// with the next [`Self::refresh_candidates`].
+    pub fn set_windows(&mut self, windows: &[WindowCandidate]) {
+        self.detector.set_windows(windows);
+    }
+
     pub fn mosaic_tool(&self) -> bool {
         self.mosaic_tool
     }

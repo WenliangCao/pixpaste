@@ -53,6 +53,23 @@ impl RgbaImage {
         })
     }
 
+    /// Wraps opaque `pixels` in BGRA order, as the screen's come. Whoever takes a capture
+    /// waits for it, so a few threads share the work.
+    pub fn from_bgra(width: u32, height: u32, mut pixels: Vec<u8>) -> Result<Self, String> {
+        const THREADS: usize = 4;
+        let share = (pixels.len() / 4).div_ceil(THREADS).max(1) * 4;
+        std::thread::scope(|scope| {
+            for part in pixels.chunks_mut(share) {
+                scope.spawn(|| {
+                    for p in part.as_chunks_mut::<4>().0 {
+                        p.swap(0, 2);
+                    }
+                });
+            }
+        });
+        Self::new(width, height, pixels)
+    }
+
     /// Wraps `pixels` whose color is multiplied by their alpha, as Core Graphics draws them.
     pub fn from_premultiplied(
         width: u32,
@@ -141,7 +158,7 @@ impl RgbaImage {
     /// caches a decoded copy as large as the image that outlives the window; a buffer with
     /// alpha goes into an `IOSurface`, which is freed with its view and needs no such copy.
     pub fn surface_pixels(&self) -> SharedPixels {
-        if self.has_alpha() {
+        if self.pixels[3] < 255 {
             return self.shared_pixels();
         }
         let mut pixels = self.pixels.as_ref().clone();
@@ -340,6 +357,18 @@ mod tests {
     fn pixel(image: &RgbaImage, x: u32, y: u32) -> [u8; 4] {
         let at = (y * image.width + x) as usize * 4;
         image.pixels[at..at + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn bgra_pixels_become_rgba_whatever_share_each_thread_has() {
+        for width in [1, 3, 10] {
+            let image = RgbaImage::from_bgra(width, 1, [3, 2, 1, 255].repeat(width as usize));
+            assert_eq!(
+                image.unwrap().shared_pixels().as_ref(),
+                [1, 2, 3, 255].repeat(width as usize)
+            );
+        }
+        assert!(RgbaImage::from_bgra(0, 0, Vec::new()).is_err());
     }
 
     #[test]
