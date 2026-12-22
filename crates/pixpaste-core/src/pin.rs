@@ -4,6 +4,9 @@ use crate::geometry::{Point2f, Rect2f, Size2f};
 
 const ZOOM: std::ops::RangeInclusive<f64> = 0.25..=5.0;
 const OPACITY: std::ops::RangeInclusive<f64> = 0.2..=1.0;
+/// From this zoom on, pixels show as squares. Below it squares of uneven width would make
+/// text ragged.
+const SHARP_ZOOM: f64 = 2.0;
 /// A pin's smallest side, in points.
 pub const MIN_SIDE: f64 = 24.0;
 
@@ -46,6 +49,11 @@ impl PinView {
 
     pub fn zoom(&self) -> f64 {
         self.zoom
+    }
+
+    /// Whether the pixels show as sharp squares instead of being smoothed.
+    pub fn is_sharp(&self) -> bool {
+        self.zoom >= SHARP_ZOOM
     }
 
     pub fn opacity(&self) -> f64 {
@@ -126,6 +134,19 @@ mod tests {
         pin.reset_zoom();
         assert_eq!(pin.frame_around(center).center(), center);
         assert_eq!(pin.zoom(), 1.0);
+    }
+
+    #[test]
+    fn pixels_are_sharp_from_twice_the_size_on() {
+        let mut pin = PinView::new(Size2f::new(200.0, 100.0));
+        assert!(!pin.is_sharp());
+        pin.zoom_by(1.9);
+        assert!(!pin.is_sharp());
+        pin.reset_zoom();
+        pin.zoom_by(2.0);
+        assert!(pin.is_sharp());
+        pin.reset_zoom();
+        assert!(!pin.is_sharp());
     }
 
     #[test]
