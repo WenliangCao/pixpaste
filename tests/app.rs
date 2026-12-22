@@ -269,7 +269,8 @@ fn the_mosaic_tool_covers_a_dragged_area_until_command_z() {
 
 #[test]
 fn saving_asks_where_and_takes_the_format_from_the_name_chosen() {
-    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("saved-capture.jpg");
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("saved-capture-{}.jpg", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let mut app = start_desktop::<OverlayPreview>();
     app.on_pick_save_path(Some(path.clone())).unwrap();
