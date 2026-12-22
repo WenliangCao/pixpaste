@@ -391,7 +391,10 @@ final class Eye: NSObject, SCStreamOutput {
     /// Points of the screen whose brightness each frame records.
     var probes: [CGPoint] = []
 
+    /// Records nothing unless `PIXBENCH_RECORD=1`: with a screen stream running, macOS 27.4's
+    /// window server once hung and ended the user's session. Without it there are no frame times.
     func start() throws {
+        guard ProcessInfo.processInfo.environment["PIXBENCH_RECORD"] == "1" else { return }
         var failure: Error?
         let ready = DispatchSemaphore(value: 0)
         Task {

@@ -4,6 +4,7 @@
 #
 #   ./run.sh [OUT_DIR] [main|pins|stress|idle|all]
 #   CAPTURES=100 ./run.sh data stress     (default: 20 captures in a row)
+#   PIXBENCH_RECORD=1 ./run.sh            (records the screen, for the times of its frames)
 #
 # Both apps get a HOME of their own: the user's settings, history and files stay as they are.
 set -u
