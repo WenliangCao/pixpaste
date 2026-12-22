@@ -53,8 +53,7 @@ pub fn mosaic(
     }
     let block = block.max(1);
     let (patch_w, patch_h) = (block.min(width), block.min(height));
-    let pixels = source.shared_pixels();
-    let pixels = pixels.as_ref();
+    let pixels = source.as_buffer().data;
     let stride = source.width() as usize * 4;
     let mut random = SplitMix(seed);
 
@@ -89,7 +88,7 @@ pub fn mosaic(
             }
         }
     }
-    RgbaImage::new(width, height, out)
+    RgbaImage::new_opaque(width, height, out)
 }
 
 /// SplitMix64: small and fast, and enough to pick patches.
@@ -131,12 +130,12 @@ mod tests {
     }
 
     fn mean_of_columns(image: &RgbaImage, columns: std::ops::Range<u32>) -> f64 {
-        let pixels = image.shared_pixels();
+        let pixels = image.as_buffer().data;
         let mut sum = 0.0;
         let mut count = 0.0;
         for y in 0..image.height() {
             for x in columns.clone() {
-                sum += f64::from(pixels.as_ref()[((y * image.width() + x) * 4) as usize]);
+                sum += f64::from(pixels[((y * image.width() + x) * 4) as usize]);
                 count += 1.0;
             }
         }
@@ -148,16 +147,11 @@ mod tests {
         let source = half_black(100, 40);
         let out = mosaic(&source, PixelRect::new(5, 3, 90, 34), 16, 7).unwrap();
         assert_eq!((out.width(), out.height()), (90, 34));
-        let pixels = out.shared_pixels();
-        let pixel = |x: u32, y: u32| {
-            let at = ((y * 90 + x) * 4) as usize;
-            pixels.as_ref()[at..at + 4].to_vec()
-        };
-        assert_eq!(pixel(0, 0), pixel(15, 15));
-        assert_eq!(pixel(80, 32), pixel(89, 33));
+        assert_eq!(out.pixel(0, 0), out.pixel(15, 15));
+        assert_eq!(out.pixel(80, 32), out.pixel(89, 33));
+        assert!(!out.has_alpha());
         assert!(
-            pixels
-                .as_ref()
+            out.to_rgba_bytes()
                 .as_chunks::<4>()
                 .0
                 .iter()

@@ -361,7 +361,8 @@ proptest! {
         if let Ok(m) = m {
             prop_assert_eq!((m.width(), m.height()), (rw, rh));
             // Flat input color stays flat under random patch averaging.
-            prop_assert!(m.shared_pixels().as_ref().as_chunks::<4>().0.iter().all(|p| *p == [120, 140, 160, 255]));
+            prop_assert!(!m.has_alpha());
+            prop_assert!(m.to_rgba_bytes().as_chunks::<4>().0.iter().all(|p| *p == [120, 140, 160, 255]));
         }
     }
 
