@@ -2,19 +2,19 @@
 //!
 //! All literal colors live strictly in this file so presentation code stays 100% token-driven.
 
-use nsh_base::theme;
 use nsh_core::GlassEffect;
+use nsh_core::element::StyleRefinement;
 use nsh_core::prelude::*;
 
 /// Shared motion durations (milliseconds), per `DESIGN.md`.
 pub struct Motion;
 
 impl Motion {
-    /// Hover wash, border highlight, color state change.
+    /// Hover wash, press scale, border highlight, color state change, a popup going.
     pub const INSTANT: f32 = 120.0;
-    /// Button press scale, switch thumb slide.
+    /// Switch thumb slide.
     pub const FAST: f32 = 160.0;
-    /// Tab selection switch, floating toolbar reveal.
+    /// Floating toolbar and select popup reveal.
     pub const BASE: f32 = 220.0;
     /// Modal / permission card entrance.
     pub const SLOW: f32 = 300.0;
@@ -92,7 +92,6 @@ pub struct UiTokens {
 
 /// Current semantic UI tokens adapting automatically to system Light / Dark mode.
 pub fn ui_tokens() -> UiTokens {
-    let t = theme();
     UiTokens {
         canvas: AdaptiveColor::new(rgb(0xf5f5f7), rgb(0x1c1c1e)),
         surface: AdaptiveColor::new(rgb(0xffffff), rgb(0x262629)),
@@ -109,7 +108,7 @@ pub fn ui_tokens() -> UiTokens {
         secondary_hover: AdaptiveColor::new(rgb(0xdcdce3), rgb(0x3e3e45)),
         ghost_hover: AdaptiveColor::new(rgb(0x000000).opacity(0.06), rgb(0xffffff).opacity(0.09)),
         border: AdaptiveColor::new(rgb(0xd8d8df), rgb(0x3a3a40)),
-        ring: t.ring,
+        ring: AdaptiveColor::new(rgb(0x007aff), rgb(0x0a84ff)),
         destructive: AdaptiveColor::new(rgb(0xd70015), rgb(0xff453a)),
         destructive_foreground: AdaptiveColor::new(rgb(0xffffff), rgb(0xffffff)),
         success: AdaptiveColor::new(rgb(0x1e8e3e), rgb(0x30d158)),
@@ -136,6 +135,14 @@ pub fn ui_tokens() -> UiTokens {
         radius_toolbar: px(11.0),
         radius_hud: px(6.0),
     }
+}
+
+/// The ring around the control that has the keyboard. The gap sets it off a control filled
+/// with the accent.
+pub fn focus_ring(s: StyleRefinement) -> StyleRefinement {
+    s.outline(px(2.0))
+        .outline_offset(px(1.0))
+        .outline_color(move || ui_tokens().ring)
 }
 
 /// Apply cross-platform floating glass / blur material cleanly (macOS 26+ Liquid Glass,

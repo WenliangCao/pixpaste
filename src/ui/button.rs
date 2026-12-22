@@ -5,7 +5,7 @@ use nsh_base::{button, toggle};
 use nsh_core::prelude::*;
 
 use super::icon::{IconName, IconSize, icon};
-use super::tokens::{Motion, TextSize, ui_tokens};
+use super::tokens::{Motion, TextSize, focus_ring, ui_tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -72,7 +72,7 @@ pub fn action_button(
             let s = s.opacity(0.86);
             if reduce_motion() { s } else { s.scale(0.96) }
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
+        .focus_visible(focus_ring)
         .disabled_style(|s| s.opacity(0.45));
 
     if let Some(ic) = leading_icon {
@@ -125,7 +125,7 @@ pub fn icon_button(
             let s = s.opacity(0.84);
             if reduce_motion() { s } else { s.scale(0.95) }
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
+        .focus_visible(focus_ring)
         .child(icon(ic, IconSize::Md, fg_fn))
 }
 
@@ -171,7 +171,7 @@ pub fn toolbar_toggle(
             let s = s.opacity(0.85);
             if reduce_motion() { s } else { s.scale(0.96) }
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
+        .focus_visible(focus_ring)
         .child(tool_content(ic, label, shortcut_hint, fg_fn, hint_fn))
 }
 
@@ -228,7 +228,7 @@ pub fn toolbar_button(
             let s = s.opacity(0.85);
             if reduce_motion() { s } else { s.scale(0.96) }
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
+        .focus_visible(focus_ring)
         .child(tool_content(ic, label, shortcut_hint, fg_fn, hint_fn))
 }
 

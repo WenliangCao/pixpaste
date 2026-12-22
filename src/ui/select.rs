@@ -4,7 +4,7 @@ use nsh_base::{SelectEntry, SelectItem, select};
 use nsh_core::prelude::*;
 
 use super::icon::{IconName, IconSize, icon};
-use super::tokens::{Motion, TextSize, ui_tokens};
+use super::tokens::{Motion, TextSize, focus_ring, ui_tokens};
 
 /// Controlled semantic dropdown select with styled trigger, popover surface, and item states.
 /// `items` are the values and their titles.
@@ -33,9 +33,17 @@ pub fn select_field(
                 .border_color(move || ui_tokens().border)
                 .bg(move || ui_tokens().surface_elevated)
                 .shadow_lg()
+                .transition_all()
+                .duration(Motion::BASE)
         })
-        .item_class("rounded-md focus:bg-accent selected:font-medium disabled:opacity-50")
-        .render_item(|item: &SelectEntry| {
+        .popup_starting_style(|s| s.opacity(0.0).translate_y(px(4.0)))
+        .popup_ending_style(|s| s.opacity(0.0).duration(Motion::INSTANT))
+        // Only a class can style the highlighted row.
+        .item_class("focus:bg-foreground/10 disabled:opacity-50")
+        .item_style(|s| s.rounded(move || ui_tokens().radius_control))
+        .render_item(move |item: &SelectEntry| {
+            let value = item.value.clone();
+            let chosen = move || selected_value().as_ref() == Some(&value);
             view()
                 .px(px(10.0))
                 .py(px(6.0))
@@ -47,6 +55,13 @@ pub fn select_field(
                     text(item.title.clone())
                         .text_size(TextSize::BODY)
                         .text_color(move || ui_tokens().foreground),
+                )
+                .child(
+                    view()
+                        .opacity(move || if chosen() { 1.0_f32 } else { 0.0 })
+                        .child(icon(IconName::Check, IconSize::Sm, || {
+                            ui_tokens().foreground
+                        })),
                 )
         })
         .trigger(
@@ -65,7 +80,8 @@ pub fn select_field(
                 .transition_colors()
                 .duration(Motion::INSTANT)
                 .hover(|s| s.bg(move || ui_tokens().secondary))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
+                .active(|s| s.bg(move || ui_tokens().secondary_hover))
+                .focus_visible(focus_ring)
                 .child(
                     text(selected_title)
                         .text_size(TextSize::BODY)

@@ -6,7 +6,7 @@ use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
 use super::icon::{IconName, IconSize, icon};
-use super::tokens::{Motion, TextSize, ui_tokens};
+use super::tokens::{Motion, TextSize, focus_ring, ui_tokens};
 
 /// Room between the control's edge and its tabs.
 const INSET: f32 = 3.0;
@@ -72,7 +72,7 @@ fn entry<T: Copy + PartialEq + 'static>(
             let s = s.opacity(0.85);
             if reduce_motion() { s } else { s.scale(0.98) }
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
+        .focus_visible(|s| focus_ring(s).outline_offset(px(0.0)))
         .child(icon(ic, IconSize::Sm, move || {
             if selected() {
                 ui_tokens().primary
