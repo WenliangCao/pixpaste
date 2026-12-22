@@ -17,11 +17,10 @@ use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
+use pixpaste_core::RgbaImage;
 use pixpaste_core::config::{AppConfig, ImageFormat, SaveBehavior};
 use pixpaste_core::geometry::{Point2f, Rect2f};
 use pixpaste_core::platform::PermissionStatus;
-use pixpaste_core::{RgbaImage, WindowCandidate};
-use tokio::sync::oneshot;
 
 use crate::platform;
 use crate::screens;
@@ -84,9 +83,6 @@ pub struct AppStore {
     /// What went wrong last, until the next capture or change of a setting.
     pub last_error: Signal<Option<SharedString>>,
     pub pin_count: Signal<usize>,
-    /// The windows on the screen when the current capture froze it, front to back in global
-    /// points. They come a moment after its overlay opens.
-    pub windows: Signal<Vec<WindowCandidate>>,
     active_overlay: Signal<Option<ActiveOverlay>>,
     active_pins: Signal<Vec<ActivePin>>,
     /// The latest registration of the capture shortcut; earlier ones answer late.
@@ -108,7 +104,6 @@ impl AppStore {
             launch_at_login_enabled: signal(false),
             last_error: signal(None),
             pin_count: signal(0),
-            windows: signal(Vec::new()),
             active_overlay: signal(None),
             active_pins: signal(Vec::new()),
             shortcut_attempt: signal(0),
@@ -245,41 +240,14 @@ impl AppStore {
 
         let visual_regions = self.config.with_untracked(|c| c.detect_visual_regions);
         match CaptureSession::capture(visual_regions) {
-            Ok(mut session) => {
-                let (id, windows) = (session.id, session.windows.take());
-                self.windows.set(Vec::new());
+            Ok(session) => {
                 self.open_overlay(session, platform::pointer_position());
-                if let Some(windows) = windows {
-                    self.suggest_windows(id, windows);
-                }
             }
             Err(err) => {
                 log::error!("Capture failed: {err}");
                 self.report_error(format!("截图失败: {err}"));
             }
         }
-    }
-
-    /// Suggests `windows` in capture `session_id` once they are listed.
-    fn suggest_windows(
-        self,
-        session_id: u64,
-        windows: oneshot::Receiver<Result<Vec<WindowCandidate>, String>>,
-    ) {
-        self.owner.run(|| {
-            spawn(async move {
-                let is_open = |o: &Option<ActiveOverlay>| {
-                    o.as_ref().is_some_and(|o| o.session_id == session_id)
-                };
-                match windows.await {
-                    Ok(Ok(windows)) if self.active_overlay.with_untracked(is_open) => {
-                        self.windows.set(windows);
-                    }
-                    Ok(Err(e)) => log::warn!("Windows are not suggested: {e}"),
-                    _ => {}
-                }
-            });
-        });
     }
 
     /// Cover every display of `session` with its frozen picture, to select a region.
@@ -296,6 +264,7 @@ impl AppStore {
         for (index, display) in session.displays.iter().enumerate() {
             let info = &display.info;
             let display = Arc::clone(display);
+            let windows = Arc::clone(&session.windows);
             let win_id = format!("pixpaste-capture-{}-{index}", session.id);
             let mut attrs = WindowAttributes::default();
             attrs.frame = Some(WindowFrameStyle::None);
@@ -332,6 +301,7 @@ impl AppStore {
                         screens::capture_overlay::capture_overlay_view(
                             self,
                             Arc::clone(&display),
+                            Arc::clone(&windows),
                             pointer,
                         )
                     }),

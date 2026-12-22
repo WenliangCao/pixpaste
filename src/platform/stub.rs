@@ -39,12 +39,16 @@ pub fn freeze_displays() -> Result<Frozen, String> {
 }
 
 impl Frozen {
+    pub fn display_bounds(&self) -> Vec<Rect2f> {
+        match self.0 {}
+    }
+
     pub fn into_displays(self) -> Result<Vec<CapturedDisplay>, String> {
         match self.0 {}
     }
 }
 
-pub fn list_windows() -> Result<Vec<WindowCandidate>, String> {
+pub fn list_windows(_display_bounds: &[Rect2f]) -> Result<Vec<WindowCandidate>, String> {
     Err("The window list is only available on macOS for now".into())
 }
 

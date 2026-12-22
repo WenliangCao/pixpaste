@@ -5,11 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
+use crate::platform;
 use pixpaste_core::mosaic::{BLOCK_POINTS, mosaic, random_seed};
 use pixpaste_core::{DisplayInfo, PixelRect, Rect2f, RgbaImage, VisualEdgeIndex, WindowCandidate};
-use tokio::sync::oneshot;
-
-use crate::platform;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -137,8 +135,8 @@ impl PartialEq for Mosaic {
 pub struct CaptureSession {
     pub id: u64,
     pub displays: Vec<Arc<CapturedDisplay>>,
-    /// The windows on the screen, front to back in global points, once they are listed.
-    pub windows: Option<oneshot::Receiver<Result<Vec<WindowCandidate>, String>>>,
+    /// The windows on the screen when captured, front to back in global points.
+    pub windows: Arc<[WindowCandidate]>,
 }
 
 /// One floating pinned image. Its window owns it, so closing the pin frees it.
@@ -157,13 +155,23 @@ impl CaptureSession {
     pub fn capture(visual_regions: bool) -> Result<Self, String> {
         let started = Instant::now();
         let frozen = platform::freeze_displays()?;
-        // Asked for as soon as the picture is taken, and awaited only once it shows.
-        let (found, windows) = oneshot::channel();
-        spawn_worker("pixpaste-windows", move || {
-            let _ = found.send(platform::list_windows());
+        let bounds = frozen.display_bounds();
+        // Enumerate windows (~0.35 ms warm) concurrently with pixel readback so windows are
+        // ready on the very first frame with zero added latency.
+        let (displays, windows) = std::thread::scope(|scope| {
+            let win_job = scope.spawn(|| platform::list_windows(&bounds));
+            let displays = frozen.into_displays();
+            let windows = win_job.join().unwrap_or_else(|_| Ok(Vec::new()));
+            (displays, windows)
         });
-        let mut session = Self::new(frozen.into_displays()?);
-        session.windows = Some(windows);
+        let windows = match windows {
+            Ok(w) => w,
+            Err(e) => {
+                log::warn!("Windows are not suggested: {e}");
+                Vec::new()
+            }
+        };
+        let session = Self::new(displays?, windows);
         if visual_regions {
             for display in &session.displays {
                 let display = Arc::clone(display);
@@ -173,19 +181,20 @@ impl CaptureSession {
             }
         }
         log::info!(
-            "Capture #{}: {} display(s) in {:.1} ms",
+            "Capture #{}: {} display(s), {} window(s) in {:.1} ms",
             session.id,
             session.displays.len(),
+            session.windows.len(),
             started.elapsed().as_secs_f64() * 1000.0
         );
         Ok(session)
     }
 
-    pub fn new(displays: Vec<CapturedDisplay>) -> Self {
+    pub fn new(displays: Vec<CapturedDisplay>, windows: Vec<WindowCandidate>) -> Self {
         Self {
             id: next_id(),
             displays: displays.into_iter().map(Arc::new).collect(),
-            windows: None,
+            windows: windows.into(),
         }
     }
 }

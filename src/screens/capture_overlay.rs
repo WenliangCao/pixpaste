@@ -16,7 +16,7 @@ use pixpaste_core::geometry::{
 };
 use pixpaste_core::{
     ColorFormat, CursorHint, DetectionConfig, MagnifierGrid, OverlayState, RgbColor,
-    SelectionAction,
+    SelectionAction, WindowCandidate,
 };
 use tokio::sync::watch;
 
@@ -48,6 +48,7 @@ const MAGNIFIER_FOOTER: f32 = 46.0;
 pub fn capture_overlay_view(
     store: AppStore,
     display: Arc<CapturedDisplay>,
+    windows: Arc<[WindowCandidate]>,
     pointer: Option<Point2f>,
 ) -> impl IntoElement + use<> {
     let info = &display.info;
@@ -56,7 +57,7 @@ pub fn capture_overlay_view(
     let overlay = signal_with(
         OverlayState::new(
             info.clone(),
-            &[],
+            &windows,
             pointer.map_or(outside, |at| info.global_to_local_point(at)),
         ),
         SignalEquals::Never,
@@ -65,14 +66,8 @@ pub fn capture_overlay_view(
     // Oldest first; they belong to this display's capture.
     let mosaics = signal(Vec::<Mosaic>::new());
     let refresh = candidate_refresh(store, overlay, &display);
-    {
-        // The windows may come after the picture shows.
-        let refresh = Rc::clone(&refresh);
-        effect(move || {
-            store.windows.with(|w| overlay.update(|o| o.set_windows(w)));
-            refresh();
-        });
-    }
+    // Populate initial hover highlight on frame zero.
+    refresh();
 
     let active = computed(move || overlay.with(|o| o.selection.active_rect()));
     let settled = computed(move || overlay.with(|o| o.selection.show_toolbar()));
@@ -87,12 +82,10 @@ pub fn capture_overlay_view(
             if let Some(rect) = rect {
                 let global = display.info.local_to_global_rect(rect);
                 // Front to back, so the window seen wins over one of the same frame behind it.
-                let window = store.windows.with_untracked(|windows| {
-                    windows
-                        .iter()
-                        .find(|w| w.bounds.approx_eq(global, WINDOW_FRAME_SLACK))
-                        .map(|w| w.id)
-                });
+                let window = windows
+                    .iter()
+                    .find(|w| w.bounds.approx_eq(global, WINDOW_FRAME_SLACK))
+                    .map(|w| w.id);
                 mosaics.with_untracked(|m| {
                     store.finish_capture(&display, rect, window, m, action);
                 });

@@ -32,26 +32,28 @@ nsh-platform-linux = { version = "0.10.1", default-features = false, features = 
 nsh-platform-macos = { version = "0.10.1", default-features = false, features = ["svg"] }
 axuielement = "0.11"
 screencapturekit = { version = "12", features = ["macos_15_2"] }
-xcap = { version = "0.10", default-features = false }
 objc2 = "0.6"
 block2 = "0.6"
 dispatch2 = "0.3"
-objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSProcessInfo", "NSString", "NSURL", "NSUserDefaults"] }
+objc2-core-foundation = "0.3.2"
+objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSDictionary", "NSProcessInfo", "NSString", "NSURL", "NSUserDefaults", "NSValue"] }
 objc2-app-kit = { version = "0.3.2", features = [
     "NSWorkspace",
     "NSApplication",
     "NSEvent",
+    "NSGraphics",
     "NSGraphicsContext",
     "NSPanel",
     "NSResponder",
     "NSSavePanel",
+    "NSScreen",
     "NSView",
     "NSWindow",
     "block2",
     "objc2-uniform-type-identifiers",
 ] }
 objc2-uniform-type-identifiers = { version = "0.3.2", features = ["UTType"] }
-objc2-core-graphics = { version = "0.3.2", features = ["CGEvent", "CGEventTypes", "CGWindow"] }
+objc2-core-graphics = { version = "0.3.2", features = ["CGDirectDisplay", "CGEvent", "CGEventTypes", "CGWindow"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows = { version = "0.10.1", default-features = false, features = ["svg"] }

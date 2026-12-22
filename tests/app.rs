@@ -166,11 +166,9 @@ fn OverlayPreview() -> impl IntoElement {
         layer: 0,
         alpha: 1.0,
     };
-    let session = CaptureSession::new(vec![display]);
+    let session = CaptureSession::new(vec![display], vec![window]);
     FROZEN.with_borrow_mut(|f| *f = Some(Arc::downgrade(&session.displays[0])));
     store.open_overlay(session, Some(Point2f::new(100.0, 80.0)));
-    // They are listed only after the picture shows.
-    store.windows.set(vec![window]);
     let held = signal(true);
     view()
         .child(text(move || format!("error: {:?}", store.last_error.get())))
