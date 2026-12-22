@@ -55,10 +55,14 @@ mod tests {
     use pixpaste_core::image::RgbaImage;
 
     // `objc2-app-kit` 0.3.2 does not bind `-[NSPasteboard releaseGlobally]`, and this repo
-    // forbids `unsafe`. Reusing a small fixed set of test-scoped named pasteboards and calling
-    // `clearContents()` avoids leaking unbounded unique names in `pboard` across test runs.
-    fn test_board(name: &NSString) -> objc2::rc::Retained<NSPasteboard> {
-        NSPasteboard::pasteboardWithName(name)
+    // forbids `unsafe`. Scoping each test's named pasteboard by process ID keeps concurrent
+    // `cargo test` runs across worktrees isolated while `clearContents()` drops the payload.
+    fn test_board(suffix: &str) -> objc2::rc::Retained<NSPasteboard> {
+        let name = NSString::from_str(&format!(
+            "io.pixpaste.test.clipboard.{suffix}.{}",
+            std::process::id()
+        ));
+        NSPasteboard::pasteboardWithName(&name)
     }
 
     fn types_of(board: &NSPasteboard) -> Vec<String> {
@@ -74,7 +78,7 @@ mod tests {
 
     #[test]
     fn writing_opaque_and_transparent_png_exposes_png_and_synthesizes_tiff() {
-        let board = test_board(ns_string!("io.pixpaste.test.clipboard.roundtrip"));
+        let board = test_board("roundtrip");
 
         // 1. Opaque capture
         let opaque = RgbaImage::new(4, 4, [10, 132, 255, 255].repeat(16)).unwrap();
@@ -133,7 +137,7 @@ mod tests {
 
     #[test]
     fn invalid_payload_reports_error_and_preserves_existing_clipboard() {
-        let board = test_board(ns_string!("io.pixpaste.test.clipboard.preserve"));
+        let board = test_board("preserve");
         board.clearContents();
         let original = NSString::from_str("keep-my-clipboard");
         assert!(board.setString_forType(&original, ns_string!("public.utf8-plain-text")));
@@ -157,7 +161,7 @@ mod tests {
         let expected = png.clone();
 
         let read_back = std::thread::spawn(move || {
-            let board = test_board(ns_string!("io.pixpaste.test.clipboard.worker"));
+            let board = test_board("worker");
             write_png_to_pasteboard(&board, png).unwrap();
             let got = board
                 .dataForType(ns_string!("public.png"))
