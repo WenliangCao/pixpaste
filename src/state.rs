@@ -3,7 +3,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use chrono::Local;
 use nsh_core::desktop::{
@@ -29,9 +28,6 @@ use crate::screens;
 use crate::session::{CaptureSession, CapturedDisplay, Mosaic, PinImageData, default_save_dir};
 
 const CONFIG_STORAGE_KEY: &str = "pixpaste.config.v1";
-
-/// How long the app is left alone before it gives freed memory back.
-const MEMORY_REST: Duration = Duration::from_secs(2);
 
 /// Active capture overlay window refs so all displays close atomically.
 #[derive(Clone)]
@@ -363,20 +359,7 @@ impl AppStore {
             for w in overlay.windows {
                 w.close();
             }
-            self.give_back_memory();
         }
-    }
-
-    /// Hands the pages of the freed images back to the system, which the allocator would
-    /// keep, once no capture has followed for a moment: the next one would fault them in.
-    fn give_back_memory(self) {
-        self.owner.run(|| {
-            set_timeout(MEMORY_REST, move || {
-                if self.active_overlay.with_untracked(Option::is_none) {
-                    nsh_core::image::budget().clear();
-                }
-            });
-        });
     }
 
     /// Copy, pin or save `rect` of `display` and end the capture. `window` is the window
@@ -539,7 +522,6 @@ impl AppStore {
         self.cleanup_closed_pin(pin_id);
         if let Some(p) = target {
             p.window.close();
-            self.give_back_memory();
         }
     }
 
@@ -551,7 +533,6 @@ impl AppStore {
         for p in pins {
             p.window.close();
         }
-        self.give_back_memory();
     }
 
     fn cleanup_closed_pin(self, pin_id: u64) {

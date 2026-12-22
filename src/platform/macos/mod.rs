@@ -2,7 +2,7 @@
 //! crates that offer safe interfaces.
 
 mod accessibility;
-mod animation;
+mod appkit_windows;
 mod capture;
 mod permissions;
 mod relaunch;
@@ -14,7 +14,7 @@ use pixpaste_core::{Point2f, WindowCandidate};
 use screencapturekit::shareable_content::SCShareableContent;
 
 pub use accessibility::AxProbeWorker;
-pub use animation::disable_window_animations;
+pub use appkit_windows::{disable_window_animations, drag_window_under_pointer};
 pub use capture::{Frozen, capture_window, freeze_displays, prepare_capture};
 pub use permissions::{
     check_permissions, open_accessibility_settings, open_screen_recording_settings,

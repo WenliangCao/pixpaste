@@ -63,6 +63,7 @@ pub fn ask_save_path(
 }
 
 pub fn disable_window_animations() {}
+pub fn drag_window_under_pointer() {}
 
 pub fn pointer_position() -> Option<Point2f> {
     None
