@@ -182,6 +182,8 @@ fn surface(
 
     let root = element_ref();
     focus_with_window(root);
+    // A press on the toolbar moves the focus to the window itself, where no key is heard.
+    root.on_focus_out(move || root.focus());
 
     let cancel: Rc<dyn Fn()> = {
         let refresh = Rc::clone(&refresh);
