@@ -158,7 +158,8 @@ fn OverlayPreview() -> impl IntoElement {
     let pixels = [11, 132, 255, 255].repeat(800 * 600);
     let display = CapturedDisplay::new(info, RgbaImage::new(800, 600, pixels).unwrap());
     let window = WindowCandidate {
-        id: 1,
+        // No real window has it: taking it must not wait for ScreenCaptureKit.
+        id: u32::MAX,
         owner_pid: 1,
         owner_name: "App".to_owned(),
         title: String::new(),
