@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-app-pixpaste"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axuielement",
  "block2",
@@ -2568,7 +2568,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pixpaste-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "jpeg-encoder",
