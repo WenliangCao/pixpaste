@@ -161,9 +161,8 @@ pub fn toolbar_toggle(
         .on_change(move |next: &bool| on_change(*next))
         .h(px(30.0))
         .px(px(9.0))
-        .flex_row()
         .items_center()
-        .gap_1p5()
+        .justify_center()
         .rounded(move || ui_tokens().radius_control)
         .bg(move || ui_tokens().ghost_hover.opacity(0.0))
         .cursor_pointer()
@@ -176,19 +175,7 @@ pub fn toolbar_toggle(
             if reduce_motion() { s } else { s.scale(0.96) }
         })
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
-        .child(icon(ic, IconSize::Sm, fg_fn))
-        .child(
-            text(label)
-                .text_size(TextSize::SMALL)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg_fn),
-        )
-        .child(
-            text(shortcut_hint)
-                .text_size(TextSize::SMALL)
-                .font_family("ui-monospace")
-                .text_color(hint_fn),
-        )
+        .child(tool_content(ic, label, shortcut_hint, fg_fn, hint_fn))
 }
 
 /// Compact floating Capture Action Toolbar button (icon + label + subtle shortcut hint).
@@ -233,9 +220,8 @@ pub fn toolbar_button(
         .on_press(on_press)
         .h(px(30.0))
         .px(px(9.0))
-        .flex_row()
         .items_center()
-        .gap_1p5()
+        .justify_center()
         .rounded(move || ui_tokens().radius_control)
         .bg(bg_fn)
         .cursor_pointer()
@@ -247,17 +233,32 @@ pub fn toolbar_button(
             if reduce_motion() { s } else { s.scale(0.96) }
         })
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
-        .child(icon(ic, IconSize::Sm, fg_fn))
+        .child(tool_content(ic, label, shortcut_hint, fg_fn, hint_fn))
+}
+
+/// What a tool of the toolbar shows: its icon, its name and its key.
+fn tool_content(
+    ic: IconName,
+    label: &'static str,
+    shortcut_hint: &'static str,
+    color: impl Fn() -> AdaptiveColor + Copy + 'static,
+    hint_color: impl Fn() -> AdaptiveColor + Copy + 'static,
+) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .child(icon(ic, IconSize::Sm, color))
         .child(
             text(label)
                 .text_size(TextSize::SMALL)
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(fg_fn),
+                .text_color(color),
         )
         .child(
             text(shortcut_hint)
                 .text_size(TextSize::SMALL)
                 .font_family("ui-monospace")
-                .text_color(hint_fn),
+                .text_color(hint_color),
         )
 }
