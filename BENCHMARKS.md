@@ -47,10 +47,10 @@ Command:
 cargo run --release -p pixpaste-core --example bench_core
 ```
 
-| Resolution | `VisualEdgeIndex::build` | Temp SAT Memory (Dropped on Exit) | 3-Tier Smart Query | 13×9 Magnifier Sample |
+| Resolution | `VisualEdgeIndex::build` | Index Memory (Dropped on Exit) | 3-Tier Smart Query | 13×9 Magnifier Sample |
 | --- | --- | --- | --- | --- |
-| **2560 × 1664 @2x** (MacBook Liquid Retina) | **4.22 ms** | 10.17 MiB | **4.8 µs** | **0.26 µs** |
-| **5120 × 2880 @2x** (5K Studio Display) | **10.27 ms** | 35.19 MiB | **5.5 µs** | **0.22 µs** |
+| **2560 × 1664 @2x** (MacBook Liquid Retina) | **2.40 ms** | 0.25 MiB | **11.5 µs** | **0.26 µs** |
+| **5120 × 2880 @2x** (5K Studio Display) | **5.12 ms** | 0.89 MiB | **10.5 µs** | **0.21 µs** |
 
 ## 4. Memory Reclamation Across Repeated Captures (Measured)
 

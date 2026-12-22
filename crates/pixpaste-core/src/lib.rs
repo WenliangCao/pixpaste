@@ -2,7 +2,7 @@
 //!
 //! Contains multi-display DPI geometry, the interactive selection state machine,
 //! pixel color sampling, 3-tier smart region detection (window occlusion + AX
-//! hierarchy + integral-image visual boundary detector), configuration schema,
+//! hierarchy + visual boundary detector), configuration schema,
 //! and cross-platform trait contracts.
 
 pub mod color;
