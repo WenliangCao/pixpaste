@@ -10,7 +10,7 @@ Designed as a modern, open, first-principles alternative to Snipaste — preserv
 - **3-Tier Smart Auto-Selection** (no lag, works even without Accessibility permission):
   1. **Tier 1 (Windows)**: front-to-back window list with occlusion solving.
   2. **Tier 2 (Accessibility UI Elements)**: Optional coalesced background-thread `AXUIElement` ancestor probe (never stalls 120Hz cursor tracking).
-  3. **Tier 3 (Pure-Rust Visual Boundary Detector)**: Summed-Area Table (Integral Image) O(1) continuous-border detector (`~54 µs/query`) with 1px full-resolution edge snapping for cards, images, modals, buttons, and web/canvas regions.
+  3. **Tier 3 (Pure-Rust Visual Boundary Detector)**: Continuous-border detector over a bitmap of edges (`~12 µs/query`) with 1px full-resolution edge snapping for cards, images, modals, buttons, and web/canvas regions.
   - The window under the pointer is suggested first. Press `Tab` / `Shift+Tab` or scroll wheel while hovering to smoothly step across the candidate hierarchy (`Element ↔ Region ↔ Window ↔ Display`).
 - **Precision Manual Selection & Pixel Magnifier**:
   - Click-and-drag selection (`Shift` for 1:1 square), move interior, 8-handle resize with seamless edge flipping.

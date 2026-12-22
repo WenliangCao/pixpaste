@@ -3,7 +3,7 @@
 //! Combines:
 //! 1. **Tier 1 (Windows)**: Front-to-back window list with opaque occlusion checks & display clipping.
 //! 2. **Tier 2 (Accessibility UI Elements)**: Asynchronous OS UI element ancestor chain (optional).
-//! 3. **Tier 3 (Visual Edge / Boundary Detector)**: Pure-Rust Summed-Area Table (Integral Image)
+//! 3. **Tier 3 (Visual Edge / Boundary Detector)**: Pure-Rust edge bitmap
 //!    detector that finds visually coherent rectangular cards, images, buttons, dialogs, and panels
 //!    directly from captured pixels in ~1-2 ms with zero OS permissions required, snapped to exact
 //!    full-resolution 1px edges.
@@ -93,14 +93,55 @@ impl Default for DetectionConfig {
     }
 }
 
-/// Precomputed 2x-downsampled Summed-Area Tables (Integral Images) of horizontal & vertical
-/// color gradient energy.
+/// Lines of bits, to count the ones in any stretch of a line.
+#[derive(Debug, Clone, Default)]
+struct BitLines {
+    words: Vec<u64>,
+    words_per_line: usize,
+}
+
+impl BitLines {
+    fn new(lines: usize, bits_per_line: usize) -> Self {
+        let words_per_line = bits_per_line.div_ceil(64);
+        Self {
+            words: vec![0; lines * words_per_line],
+            words_per_line,
+        }
+    }
+
+    fn line(&self, line: usize) -> &[u64] {
+        &self.words[line * self.words_per_line..][..self.words_per_line]
+    }
+
+    #[inline]
+    fn get(&self, line: usize, at: usize) -> bool {
+        self.line(line)[at / 64] >> (at % 64) & 1 == 1
+    }
+
+    /// How many bits of `from..to`, which must not be empty, are set.
+    #[inline]
+    fn count(&self, line: usize, from: usize, to: usize) -> u32 {
+        let last = to - 1;
+        let words = &self.line(line)[from / 64..=last / 64];
+        let head = u64::MAX << (from % 64);
+        let tail = u64::MAX >> (63 - last % 64);
+        match words {
+            [only] => (only & head & tail).count_ones(),
+            [first, middle @ .., last] => {
+                let middle: u32 = middle.iter().map(|w| w.count_ones()).sum();
+                (first & head).count_ones() + middle + (last & tail).count_ones()
+            }
+            [] => 0,
+        }
+    }
+}
+
+/// Where the color of a captured display changes, on a grid of every second pixel of a
+/// Retina display.
 ///
-/// Memory footprint for a 2560×1664 Retina display:
-/// downsampled to 1280×832 -> 2 × ~4.2 MB = ~8.5 MB (held ONLY while capture overlay is open,
-/// dropped immediately on capture exit!).
-/// Construction time: ~1.5 ms in release mode on Apple Silicon.
-/// Per-segment edge continuity query: **O(1)** (2 table subtractions).
+/// One bit per cell and direction, each laid out along the edges it marks, so counting the
+/// edge cells of a segment reads a few adjacent words. A 2940 x 1912 display takes 0.34 MiB,
+/// held only while the capture overlay is open.
 #[derive(Debug, Clone)]
 pub struct VisualEdgeIndex {
     /// Downsampled grid dimensions.
@@ -108,13 +149,10 @@ pub struct VisualEdgeIndex {
     pub grid_h: usize,
     /// Downsample factor from full physical pixels (`2` for Retina, `1` for 1x displays).
     pub stride_px: usize,
-    /// Row-major `(grid_w + 1) * (grid_h + 1)` summed horizontal edge energy (strong on top/bottom borders).
-    pub sat_h: Vec<u32>,
-    /// Row-major `(grid_w + 1) * (grid_h + 1)` summed vertical edge energy (strong on left/right borders).
-    pub sat_v: Vec<u32>,
-    /// Binary/clamped edge strengths per cell for fast peak-row/col discovery.
-    pub edge_h: Vec<u8>,
-    pub edge_v: Vec<u8>,
+    /// One line per row: the cells that differ from the one above (top and bottom borders).
+    horizontal: BitLines,
+    /// One line per column: the cells that differ from the one to the left (side borders).
+    vertical: BitLines,
 }
 
 /// Minimum per-channel color difference to count as a meaningful visual boundary.
@@ -123,7 +161,7 @@ const EDGE_THRESHOLD: u8 = 14;
 const MIN_REGION_CELLS: usize = 16;
 
 impl VisualEdgeIndex {
-    /// Build integral edge tables from a raw pixel buffer.
+    /// Finds the edges in a raw pixel buffer.
     pub fn build(buf: &PixelBufferRef<'_>, scale_factor: f64) -> Self {
         let stride_px = if scale_factor >= 1.5 && buf.width >= 640 && buf.height >= 480 {
             2
@@ -138,89 +176,58 @@ impl VisualEdgeIndex {
                 grid_w: 0,
                 grid_h: 0,
                 stride_px,
-                sat_h: Vec::new(),
-                sat_v: Vec::new(),
-                edge_h: Vec::new(),
-                edge_v: Vec::new(),
+                horizontal: BitLines::default(),
+                vertical: BitLines::default(),
             };
         }
 
-        let (r_off, g_off, b_off) = match buf.format {
+        let (r, g, b) = match buf.format {
             PixelFormat::Bgra8 => (2usize, 1usize, 0usize),
             PixelFormat::Rgba8 => (0, 1, 2),
             PixelFormat::Argb8 => (1, 2, 3),
         };
+        let differ = |p: &[u8; 4], q: &[u8; 4]| {
+            let d = p[r]
+                .abs_diff(q[r])
+                .max(p[g].abs_diff(q[g]))
+                .max(p[b].abs_diff(q[b]));
+            d >= EDGE_THRESHOLD
+        };
 
-        let n = grid_w * grid_h;
-        let mut edge_h = vec![0u8; n];
-        let mut edge_v = vec![0u8; n];
-
-        let sat_stride = grid_w + 1;
-        let mut sat_h = vec![0u32; sat_stride * (grid_h + 1)];
-        let mut sat_v = vec![0u32; sat_stride * (grid_h + 1)];
-
-        let data = buf.data;
-        let bpr = buf.bytes_per_row;
-        let step_x_bytes = stride_px * 4;
-
-        // Single cache-friendly pass computing L_inf RGB gradient + 1D/2D prefix sums.
+        let mut horizontal = BitLines::new(grid_h, grid_w);
+        let mut vertical = BitLines::new(grid_w, grid_h);
+        // Up to 64 rows of each column: a column's word is written once, when it is full.
+        let mut column_words = vec![0u64; grid_w];
+        // The cells of this row and the last, side by side; fewer if the buffer ends early.
+        let mut row = Vec::<[u8; 4]>::with_capacity(grid_w);
+        let mut above = Vec::with_capacity(grid_w);
         for gy in 0..grid_h {
-            let py = gy * stride_px;
-            let row_ptr = py * bpr;
-            let prev_row_ptr = if gy > 0 {
-                (py - stride_px) * bpr
-            } else {
-                row_ptr
-            };
+            std::mem::swap(&mut row, &mut above);
+            row.clear();
+            let start = (gy * stride_px * buf.bytes_per_row).min(buf.data.len());
+            let pixels = buf.data[start..].as_chunks::<4>().0;
+            row.extend(pixels.iter().step_by(stride_px).take(grid_w));
 
-            let mut acc_h = 0u32;
-            let mut acc_v = 0u32;
-            let sat_row = (gy + 1) * sat_stride;
-            let sat_prev = gy * sat_stride;
-            let cell_row = gy * grid_w;
-
-            for gx in 0..grid_w {
-                let off = row_ptr + gx * step_x_bytes;
-                if off + 3 >= data.len() {
-                    sat_h[sat_row + gx + 1] = sat_h[sat_prev + gx + 1] + acc_h;
-                    sat_v[sat_row + gx + 1] = sat_v[sat_prev + gx + 1] + acc_v;
-                    continue;
+            let line = &mut horizontal.words[gy * horizontal.words_per_line..];
+            for (word, (cells, above)) in line.iter_mut().zip(row.chunks(64).zip(above.chunks(64)))
+            {
+                let mut differs = [false; 64];
+                for (d, (cell, above)) in differs.iter_mut().zip(cells.iter().zip(above)) {
+                    *d = differ(cell, above);
                 }
-                let r = data[off + r_off];
-                let g = data[off + g_off];
-                let b = data[off + b_off];
-
-                // Horizontal edge (difference from pixel above -> marks top/bottom horizontal lines).
-                let eh = if gy > 0 {
-                    let up = prev_row_ptr + gx * step_x_bytes;
-                    let d = r
-                        .abs_diff(data[up + r_off])
-                        .max(g.abs_diff(data[up + g_off]))
-                        .max(b.abs_diff(data[up + b_off]));
-                    if d >= EDGE_THRESHOLD { 1u8 } else { 0u8 }
-                } else {
-                    0
-                };
-
-                // Vertical edge (difference from pixel to the left -> marks left/right vertical lines).
-                let ev = if gx > 0 {
-                    let left = off - step_x_bytes;
-                    let d = r
-                        .abs_diff(data[left + r_off])
-                        .max(g.abs_diff(data[left + g_off]))
-                        .max(b.abs_diff(data[left + b_off]));
-                    if d >= EDGE_THRESHOLD { 1u8 } else { 0u8 }
-                } else {
-                    0
-                };
-
-                edge_h[cell_row + gx] = eh;
-                edge_v[cell_row + gx] = ev;
-
-                acc_h += eh as u32;
-                acc_v += ev as u32;
-                sat_h[sat_row + gx + 1] = sat_h[sat_prev + gx + 1] + acc_h;
-                sat_v[sat_row + gx + 1] = sat_v[sat_prev + gx + 1] + acc_v;
+                for (bits, eight) in differs.as_chunks::<8>().0.iter().enumerate() {
+                    let byte = (0..8).fold(0, |byte, i| byte | u64::from(eight[i]) << i);
+                    *word |= byte << (bits * 8);
+                }
+            }
+            let pairs = row.iter().zip(row.iter().skip(1));
+            for (word, (left, cell)) in column_words[1..].iter_mut().zip(pairs) {
+                *word |= u64::from(differ(cell, left)) << (gy % 64);
+            }
+            if gy % 64 == 63 || gy == grid_h - 1 {
+                for (gx, word) in column_words.iter_mut().enumerate() {
+                    vertical.words[gx * vertical.words_per_line + gy / 64] = std::mem::take(word);
+                }
             }
         }
 
@@ -228,46 +235,26 @@ impl VisualEdgeIndex {
             grid_w,
             grid_h,
             stride_px,
-            sat_h,
-            sat_v,
-            edge_h,
-            edge_v,
+            horizontal,
+            vertical,
         }
     }
 
-    /// O(1) edge density in `[0.0, 1.0]` along horizontal segment `x0..x1` in a 3-row band around `y`.
+    /// Bytes the index holds.
+    pub fn memory_bytes(&self) -> usize {
+        (self.horizontal.words.capacity() + self.vertical.words.capacity()) * size_of::<u64>()
+    }
+
+    /// Edge density in `[0.0, 1.0]` along horizontal segment `x0..x1` in a 3-row band around `y`.
     #[inline]
     fn horiz_band_density(&self, y: usize, x0: usize, x1: usize) -> f32 {
-        if x1 <= x0 || y >= self.grid_h {
-            return 0.0;
-        }
-        let y0 = y.saturating_sub(1);
-        let y1 = (y + 2).min(self.grid_h);
-        let sum = self.rect_sum(&self.sat_h, x0, y0, x1, y1);
-        // Normalize by segment length (cap at 1.0 since a 2px thick border can hit >1 per col).
-        (sum as f32 / (x1 - x0) as f32).min(1.0)
+        band_density(&self.horizontal, self.grid_h, y, x0, x1)
     }
 
-    /// O(1) edge density in `[0.0, 1.0]` along vertical segment `y0..y1` in a 3-col band around `x`.
+    /// Edge density in `[0.0, 1.0]` along vertical segment `y0..y1` in a 3-col band around `x`.
     #[inline]
     fn vert_band_density(&self, x: usize, y0: usize, y1: usize) -> f32 {
-        if y1 <= y0 || x >= self.grid_w {
-            return 0.0;
-        }
-        let x0 = x.saturating_sub(1);
-        let x1 = (x + 2).min(self.grid_w);
-        let sum = self.rect_sum(&self.sat_v, x0, y0, x1, y1);
-        (sum as f32 / (y1 - y0) as f32).min(1.0)
-    }
-
-    #[inline]
-    fn rect_sum(&self, sat: &[u32], x0: usize, y0: usize, x1: usize, y1: usize) -> u32 {
-        let s = self.grid_w + 1;
-        let a = sat[y0 * s + x0];
-        let b = sat[y0 * s + x1];
-        let c = sat[y1 * s + x0];
-        let d = sat[y1 * s + x1];
-        d + a - b - c
+        band_density(&self.vertical, self.grid_w, x, y0, y1)
     }
 
     /// Discover visually coherent rectangular regions enclosing `cursor_px` inside `roi_px`.
@@ -276,8 +263,8 @@ impl VisualEdgeIndex {
     /// 1. From `(cx, cy)`, scan outward along the horizontal and vertical cross-lines to collect
     ///    strong candidate boundary coordinates `(lefts, rights, tops, bottoms)` where a local run
     ///    of continuous edge pixels exists (rejecting text characters and isolated noise!).
-    /// 2. Evaluate candidate `(left, top, right, bottom)` boxes using **O(1) integral-image border
-    ///    continuity checks** on all 4 sides.
+    /// 2. Evaluate candidate `(left, top, right, bottom)` boxes using **border continuity checks**
+    ///    on all 4 sides, each a count of bits.
     /// 3. Keep the strongest well-formed boxes at distinct scales (e.g., tight button/card/image
     ///    and larger containing panel), then refine each edge to exact 1px full-resolution peak
     ///    gradient using `buf` when available.
@@ -316,8 +303,7 @@ impl VisualEdgeIndex {
         let mut lefts = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut x = cx.saturating_sub(2);
         while x > rx0 && lefts.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_v[cy * self.grid_w + x] > 0 && self.vert_band_density(x, py0, py1) >= 0.62
-            {
+            if self.vertical.get(x, cy) && self.vert_band_density(x, py0, py1) >= 0.62 {
                 // Skip adjacent pixels of the same border line.
                 if lefts
                     .last()
@@ -339,7 +325,7 @@ impl VisualEdgeIndex {
         let mut rights = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut x = (cx + 2).min(rx1);
         while x < rx1 && rights.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_v[cy * self.grid_w + x] > 0
+            if self.vertical.get(x, cy)
                 && self.vert_band_density(x, py0, py1) >= 0.62
                 && rights
                     .last()
@@ -357,7 +343,7 @@ impl VisualEdgeIndex {
         let mut tops = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut y = cy.saturating_sub(2);
         while y > ry0 && tops.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_h[y * self.grid_w + cx] > 0
+            if self.horizontal.get(y, cx)
                 && self.horiz_band_density(y, px0, px1) >= 0.62
                 && tops
                     .last()
@@ -377,7 +363,7 @@ impl VisualEdgeIndex {
         let mut bottoms = Vec::with_capacity(MAX_CANDS_PER_SIDE);
         let mut y = (cy + 2).min(ry1);
         while y < ry1 && bottoms.len() < MAX_CANDS_PER_SIDE {
-            if self.edge_h[y * self.grid_w + cx] > 0
+            if self.horizontal.get(y, cx)
                 && self.horiz_band_density(y, px0, px1) >= 0.62
                 && bottoms
                     .last()
@@ -391,7 +377,7 @@ impl VisualEdgeIndex {
             bottoms.push(ry1.saturating_sub(1));
         }
 
-        // Evaluate 4-sided visual coherence in O(1) per box!
+        // Evaluate 4-sided visual coherence.
         // With <= 8 candidates per side, worst-case combinations <= 4096 * ~10ns = ~40 microseconds!
         let mut scored: Vec<(usize, usize, usize, usize, f32)> = Vec::new();
         let roi_area = ((rx1 - rx0) * (ry1 - ry0)).max(1) as f32;
@@ -432,7 +418,7 @@ impl VisualEdgeIndex {
                         let my = (ty0 + ty1) / 2;
 
                         // Both halves of every edge must carry continuous border energy.
-                        // This O(1) split check eliminates "hybrid" boxes that pair an outer
+                        // This split check eliminates "hybrid" boxes that pair an outer
                         // container edge with an inner widget edge that stops short of a corner.
                         let d_top_l = self.horiz_band_density(t, tx0, mx);
                         let d_top_r = self.horiz_band_density(t, mx, tx1);
@@ -527,6 +513,19 @@ impl VisualEdgeIndex {
 
         results
     }
+}
+
+/// The edge cells of `from..to` in `line` and the lines beside it, per cell of its length.
+#[inline]
+fn band_density(edges: &BitLines, lines: usize, line: usize, from: usize, to: usize) -> f32 {
+    if to <= from || line >= lines {
+        return 0.0;
+    }
+    let sum: u32 = (line.saturating_sub(1)..(line + 2).min(lines))
+        .map(|l| edges.count(l, from, to))
+        .sum();
+    // At most 1.0: a border 2 px thick has an edge on either side.
+    (sum as f32 / (to - from) as f32).min(1.0)
 }
 
 /// Refine a vertical border x-coordinate within `±radius` physical pixels to the peak gradient column.
@@ -814,6 +813,68 @@ mod tests {
         // Inner blue button inside card: (240, 360) -> (420, 430)
         fill_rect(240, 360, 420, 430, 10, 132, 255);
         data
+    }
+
+    /// Every density is the plain count of changed cells, however the bits are packed.
+    #[test]
+    fn densities_count_the_changed_cells_of_every_segment() {
+        // Wider and taller than a word of bits, at a row length with room to spare, and one
+        // cut short.
+        for (w, h, scale, missing) in [(150, 131, 1.0, 0), (650, 490, 2.0, 0), (70, 66, 1.0, 999)] {
+            let bytes_per_row = (w * 4 + 12) as usize;
+            let mut seed = 7u32;
+            let data: Vec<u8> = (0..bytes_per_row * h as usize - missing)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    // About half the neighbors differ by the threshold or more.
+                    (seed >> 24) as u8 % 20
+                })
+                .collect();
+            let buf = PixelBufferRef {
+                data: &data,
+                width: w,
+                height: h,
+                bytes_per_row,
+                format: PixelFormat::Rgba8,
+            };
+            let index = VisualEdgeIndex::build(&buf, scale);
+            let (cols, rows, s) = (index.grid_w, index.grid_h, index.stride_px);
+            let changed = |x: usize, y: usize, from_x: usize, from_y: usize| {
+                let at = |x: usize, y: usize| y * s * bytes_per_row + x * s * 4;
+                (x, y) != (from_x, from_y)
+                    && at(x, y) + 4 <= data.len()
+                    && (0..3).any(|c| {
+                        data[at(x, y) + c].abs_diff(data[at(from_x, from_y) + c]) >= EDGE_THRESHOLD
+                    })
+            };
+            let share = |n: usize, of: usize| (n as f32 / of as f32).min(1.0);
+
+            for (from, to) in [
+                (0, 1),
+                (0, 64),
+                (3, 61),
+                (63, 65),
+                (1, 64),
+                (5, rows.min(cols)),
+            ] {
+                for y in 0..rows {
+                    let band = y.saturating_sub(1)..(y + 2).min(rows);
+                    let n = band
+                        .flat_map(|y| (from..to).map(move |x| (x, y)))
+                        .filter(|&(x, y)| changed(x, y, x, y.saturating_sub(1)))
+                        .count();
+                    assert_eq!(index.horiz_band_density(y, from, to), share(n, to - from));
+                }
+                for x in 0..cols {
+                    let band = x.saturating_sub(1)..(x + 2).min(cols);
+                    let n = band
+                        .flat_map(|x| (from..to).map(move |y| (x, y)))
+                        .filter(|&(x, y)| changed(x, y, x.saturating_sub(1), y))
+                        .count();
+                    assert_eq!(index.vert_band_density(x, from, to), share(n, to - from));
+                }
+            }
+        }
     }
 
     #[test]

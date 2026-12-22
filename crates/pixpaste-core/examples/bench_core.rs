@@ -52,7 +52,7 @@ fn bench_resolution(label: &str, w: u32, h: u32, scale: f64) {
         format: PixelFormat::Bgra8,
     };
 
-    // 1. Integral-image visual index build (10 iterations)
+    // 1. Visual edge index build (10 iterations)
     let iters_build = 10;
     let t0 = Instant::now();
     let mut index = VisualEdgeIndex::build(&buf, scale);
@@ -102,21 +102,17 @@ fn bench_resolution(label: &str, w: u32, h: u32, scale: f64) {
     }
     let loupe_us = t2.elapsed().as_secs_f64() * 1_000_000.0 / iters_loupe as f64;
 
-    let sat_bytes = detector
+    let index_bytes = detector
         .visual_index
         .as_ref()
-        .map(|i| {
-            (i.sat_h.capacity() + i.sat_v.capacity()) * size_of::<u32>()
-                + (i.edge_h.capacity() + i.edge_v.capacity())
-        })
-        .unwrap_or(0);
+        .map_or(0, |i| i.memory_bytes());
 
     println!(
         "{label} ({w}x{h} @{scale}x):\n  \
          VisualEdgeIndex::build : {build_ms:.2} ms (temp mem: {:.2} MiB)\n  \
          Smart query (3-tier)   : {query_us:.1} µs ({found} candidates)\n  \
          Magnifier 13x9 sample  : {loupe_us:.2} µs",
-        sat_bytes as f64 / (1024.0 * 1024.0)
+        index_bytes as f64 / (1024.0 * 1024.0)
     );
 }
 
