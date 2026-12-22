@@ -158,7 +158,10 @@ impl Updater {
                 let work = move || {
                     let done = app.installation.install(&archive);
                     let _ = fs::remove_dir_all(download_dir());
-                    done.map_err(|e| e.to_string())
+                    done.map_err(|e| {
+                        log::error!("{e}");
+                        "无法替换当前应用".to_owned()
+                    })
                 };
                 match run_blocking(work).await {
                     Ok(_) => restart(),
@@ -239,7 +242,7 @@ async fn newer_version(app: &InstalledApp) -> Result<Option<(Available, bool)>, 
     let found = app
         .config
         .check(&manifest, signature.as_deref(), &nsh_updater::platform())
-        .map_err(|e| e.to_string())?;
+        .map_err(rejected)?;
     let installation = app.installation.clone();
     let installable = run_blocking(move || Ok(installation.can_install())).await?;
     Ok(found.map(|found| (found, installable)))
@@ -254,7 +257,7 @@ async fn fetch_update(found: &Available, progress: impl Fn(u8) + Copy) -> Result
         }
     }
     let (Some(sha256), Some(size)) = (found.sha256.clone(), found.size) else {
-        return Err("the manifest has no archive for this Mac".to_owned());
+        return Err("没有适合这台 Mac 的版本".to_owned());
     };
     let archive = download(&found.url, size, progress).await?;
     run_blocking(move || {
@@ -305,11 +308,11 @@ async fn download(url: &str, size: u64, progress: impl Fn(u8)) -> Result<Vec<u8>
             206 if !response.body.is_empty() => bytes.extend(response.body),
             // The server does not do pieces and sent it all.
             200 => bytes = response.body,
-            status => return Err(format!("HTTP {status}")),
+            status => return Err(format!("服务器返回 {status}")),
         }
         if bytes.len() as u64 > size || (response.head.status == 200 && bytes.len() as u64 != size)
         {
-            return Err("the download has the wrong size".to_owned());
+            return Err("下载不完整".to_owned());
         }
         progress((bytes.len() as u64 * 100 / size) as u8);
     }
@@ -321,14 +324,20 @@ async fn get(url: &str) -> Result<Vec<u8>, String> {
     if response.ok() {
         Ok(response.body)
     } else {
-        Err(format!("HTTP {}", response.status()))
+        Err(format!("服务器返回 {}", response.status()))
     }
 }
 
 fn verify(bytes: &[u8], sha256: &str) -> Result<(), String> {
     let mut check = Download::new(sha256, Some(bytes.len() as u64));
-    check.update(bytes).map_err(|e| e.to_string())?;
-    check.finish().map_err(|e| e.to_string())
+    check.update(bytes).map_err(rejected)?;
+    check.finish().map_err(rejected)
+}
+
+/// What the user hears of something that failed its check; the log has why.
+fn rejected(e: nsh_updater::Error) -> String {
+    log::error!("{e}");
+    "更新文件没有通过校验".to_owned()
 }
 
 fn download_dir() -> PathBuf {
