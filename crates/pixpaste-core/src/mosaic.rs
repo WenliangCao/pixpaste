@@ -37,11 +37,16 @@ pub fn mosaic(
         return Err("cannot cover an empty area".to_owned());
     }
     let (width, height) = (area.width, area.height);
-    if area.x + width > source.width() || area.y + height > source.height() {
+    let (Some(right), Some(bottom)) = (area.x.checked_add(width), area.y.checked_add(height))
+    else {
         return Err(format!(
-            "the area to ({}, {}) is outside the {}x{} image",
-            area.x + width,
-            area.y + height,
+            "the area from ({}, {}) by {width}x{height} overflows image bounds",
+            area.x, area.y
+        ));
+    };
+    if right > source.width() || bottom > source.height() {
+        return Err(format!(
+            "the area to ({right}, {bottom}) is outside the {}x{} image",
             source.width(),
             source.height()
         ));

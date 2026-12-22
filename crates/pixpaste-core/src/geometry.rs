@@ -143,12 +143,40 @@ impl Rect2f {
 
     /// Clamp rectangle inside `bounds`, shrinking if larger than `bounds`.
     pub fn clamp_inside(self, bounds: Self) -> Self {
-        let w = self.width.clamp(0.0, bounds.width);
-        let h = self.height.clamp(0.0, bounds.height);
-        let max_x = (bounds.right() - w).max(bounds.x);
-        let max_y = (bounds.bottom() - h).max(bounds.y);
-        let x = self.x.clamp(bounds.x, max_x);
-        let y = self.y.clamp(bounds.y, max_y);
+        let bw = if bounds.width.is_finite() {
+            bounds.width.max(0.0)
+        } else {
+            0.0
+        };
+        let bh = if bounds.height.is_finite() {
+            bounds.height.max(0.0)
+        } else {
+            0.0
+        };
+        let bx = if bounds.x.is_finite() { bounds.x } else { 0.0 };
+        let by = if bounds.y.is_finite() { bounds.y } else { 0.0 };
+        let w = if self.width.is_finite() {
+            self.width.clamp(0.0, bw)
+        } else {
+            0.0
+        };
+        let h = if self.height.is_finite() {
+            self.height.clamp(0.0, bh)
+        } else {
+            0.0
+        };
+        let max_x = (bx + bw - w).max(bx);
+        let max_y = (by + bh - h).max(by);
+        let x = if self.x.is_finite() {
+            self.x.clamp(bx, max_x)
+        } else {
+            bx
+        };
+        let y = if self.y.is_finite() {
+            self.y.clamp(by, max_y)
+        } else {
+            by
+        };
         Self::new(x, y, w, h)
     }
 
@@ -269,37 +297,31 @@ impl DisplayInfo {
     /// Uses actual `pixel_width / bounds.width` ratios so non-integer scaled macOS
     /// Retina modes (e.g. "More Space") never drift by a pixel.
     pub fn local_rect_to_pixels(&self, local: Rect2f) -> PixelRect {
-        if self.pixel_width == 0 || self.pixel_height == 0 || local.is_empty() {
+        if self.pixel_width == 0 || self.pixel_height == 0 {
             return PixelRect::default();
         }
+        let Some(clipped) = local.intersect(self.local_bounds()) else {
+            return PixelRect::default();
+        };
         let sx = self.pixel_width as f64 / self.bounds.width.max(1.0);
         let sy = self.pixel_height as f64 / self.bounds.height.max(1.0);
 
-        let x0 = (local.left() * sx)
+        let x0 = (clipped.left() * sx)
+            .round()
+            .clamp(0.0, (self.pixel_width - 1) as f64) as u32;
+        let y0 = (clipped.top() * sy)
+            .round()
+            .clamp(0.0, (self.pixel_height - 1) as f64) as u32;
+        let x1 = (clipped.right() * sx)
             .round()
             .clamp(0.0, self.pixel_width as f64) as u32;
-        let y0 = (local.top() * sy)
-            .round()
-            .clamp(0.0, self.pixel_height as f64) as u32;
-        let x1 = (local.right() * sx)
-            .round()
-            .clamp(0.0, self.pixel_width as f64) as u32;
-        let y1 = (local.bottom() * sy)
+        let y1 = (clipped.bottom() * sy)
             .round()
             .clamp(0.0, self.pixel_height as f64) as u32;
 
-        let w = x1
-            .saturating_sub(x0)
-            .max(if x0 < self.pixel_width { 1 } else { 0 });
-        let h = y1
-            .saturating_sub(y0)
-            .max(if y0 < self.pixel_height { 1 } else { 0 });
-        PixelRect::new(
-            x0.min(self.pixel_width.saturating_sub(w)),
-            y0.min(self.pixel_height.saturating_sub(h)),
-            w,
-            h,
-        )
+        let w = x1.saturating_sub(x0).max(1).min(self.pixel_width - x0);
+        let h = y1.saturating_sub(y0).max(1).min(self.pixel_height - y0);
+        PixelRect::new(x0, y0, w, h)
     }
 
     /// Convert a physical `PixelRect` back into display-local logical points.

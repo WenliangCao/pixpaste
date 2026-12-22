@@ -27,8 +27,18 @@ pub struct PinView {
 impl PinView {
     /// `base` is the size at 100%, in points.
     pub fn new(base: Size2f) -> Self {
+        let w = if base.width.is_finite() {
+            base.width.max(MIN_SIDE)
+        } else {
+            MIN_SIDE
+        };
+        let h = if base.height.is_finite() {
+            base.height.max(MIN_SIDE)
+        } else {
+            MIN_SIDE
+        };
         Self {
-            base: Size2f::new(base.width.max(MIN_SIDE), base.height.max(MIN_SIDE)),
+            base: Size2f::new(w, h),
             zoom: 1.0,
             opacity: 1.0,
         }
@@ -43,7 +53,14 @@ impl PinView {
     }
 
     pub fn zoom_by(&mut self, factor: f64) {
-        self.zoom = (self.zoom * factor).clamp(*ZOOM.start(), *ZOOM.end());
+        if factor.is_nan() || factor <= 0.0 {
+            return;
+        }
+        let next = self.zoom * factor;
+        if next.is_nan() {
+            return;
+        }
+        self.zoom = next.clamp(*ZOOM.start(), *ZOOM.end());
     }
 
     pub fn reset_zoom(&mut self) {
@@ -51,27 +68,29 @@ impl PinView {
     }
 
     pub fn set_opacity(&mut self, opacity: f64) {
+        if opacity.is_nan() {
+            return;
+        }
         self.opacity = opacity.clamp(*OPACITY.start(), *OPACITY.end());
     }
 
     pub fn scroll_zoom(&mut self, step: ScrollStep) {
-        self.zoom_by(match step {
-            ScrollStep::Points(dy) => (1.0 + dy * 0.005).clamp(0.85, 1.15),
-            ScrollStep::Lines(dy) if dy > 0.0 => 1.08,
-            ScrollStep::Lines(dy) if dy < 0.0 => 1.0 / 1.08,
-            ScrollStep::Lines(_) => 1.0,
-        });
+        let factor = match step {
+            ScrollStep::Points(dy) if dy.is_finite() => (1.0 + dy * 0.005).clamp(0.85, 1.15),
+            ScrollStep::Lines(dy) if dy.is_finite() && dy > 0.0 => 1.08,
+            ScrollStep::Lines(dy) if dy.is_finite() && dy < 0.0 => 1.0 / 1.08,
+            _ => return,
+        };
+        self.zoom_by(factor);
     }
 
     pub fn scroll_opacity(&mut self, step: ScrollStep) {
-        self.set_opacity(
-            self.opacity
-                + match step {
-                    ScrollStep::Points(dy) => dy * 0.004,
-                    ScrollStep::Lines(0.0) => 0.0,
-                    ScrollStep::Lines(dy) => dy.signum() * 0.08,
-                },
-        );
+        let delta = match step {
+            ScrollStep::Points(dy) if dy.is_finite() => dy * 0.004,
+            ScrollStep::Lines(dy) if dy.is_finite() && dy != 0.0 => dy.signum() * 0.08,
+            _ => return,
+        };
+        self.set_opacity(self.opacity + delta);
     }
 
     /// The window frame of the current zoom, around `center`.
