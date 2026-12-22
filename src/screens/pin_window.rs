@@ -10,7 +10,7 @@ use nsh_core::desktop::WindowFrame;
 use nsh_core::element::desktop::{MenuItem, WindowRef, current_window, popup_menu};
 use nsh_core::element::{ImageSrc, WheelDelta};
 use nsh_core::prelude::*;
-use nsh_core::{TouchEvent, TouchPhase};
+use nsh_core::{ImageRendering, TouchEvent, TouchPhase};
 use pixpaste_core::geometry::Point2f;
 use pixpaste_core::pin::{PinView, ScrollStep};
 
@@ -132,7 +132,15 @@ pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement 
         .on_wheel(on_wheel)
         .on_key_down(on_key)
         .on_context_menu(open_menu)
-        .child(image(source).size_full().object_fit(ResizeMode::Stretch))
+        .child(
+            image(source)
+                .size_full()
+                .object_fit(ResizeMode::Stretch)
+                .style_when(
+                    move || shown.with(PinView::is_sharp),
+                    |s| s.image_rendering(ImageRendering::Pixelated),
+                ),
+        )
         .child(
             view()
                 .absolute()

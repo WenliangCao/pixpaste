@@ -118,7 +118,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 | Pin window opens at captured selection coordinates | **Zero-jump instant handoff** from frozen overlay to floating panel so the image never flickers or shifts | N/A |
 | Overlay and pin windows open and close | **No animation (deliberate)** — AppKit's own fades are turned off; a capture must show, and a pin go, at once | N/A |
 | Hover border reveal on pinned image | Subtle hairline border alpha change (`INSTANT` 120ms) | Instant border |
-| Drag / Scroll Zoom / Opacity adjust | **No animation (deliberate)** — the window frame and the view's opacity follow the input 1:1 | N/A |
+| Drag / Scroll Zoom / Opacity adjust | **No animation (deliberate)** — the window frame and the view's opacity follow the input 1:1; from 200% the pixels show as sharp squares | N/A |
 
 ## 8. Accessibility & Keyboard Contract
 

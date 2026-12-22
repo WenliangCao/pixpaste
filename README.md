@@ -19,7 +19,7 @@ Designed as a modern, open, first-principles alternative to Snipaste — preserv
 - **Lossless Export & Clipboard**:
   - PNG / TIFF / JPEG saving and lossless PNG + TIFF copy in **sRGB**, with **Retina DPI metadata**. Colors only a wide-gamut (Display P3) screen can show are clipped to sRGB.
 - **Independent Always-On-Top Floating Pins (贴图)**:
-  - Opens at exact captured screen coordinates (zero visual jump), dragging by the system, scroll-to-zoom (`25%–500%`), `Option + Scroll` opacity (`20%–100%`), double-click / `Esc` / `⌘W` to close, and native right-click menu.
+  - Opens at exact captured screen coordinates (zero visual jump), dragging by the system, scroll-to-zoom (`25%–500%`, sharp pixels from `200%`), `Option + Scroll` opacity (`20%–100%`), double-click / `Esc` / `⌘W` to close, and native right-click menu.
 - **Extreme Efficiency**:
   - Pure Rust + NSH (`default-features = false`, zero JS VM, zero WebView, menu-bar accessory app).
   - **14 MB** idle physical footprint, **0.0%** idle CPU. After 20 captures it rests at 97 MB. In 0.1.0 each capture kept about 21 MB until the app quit.
