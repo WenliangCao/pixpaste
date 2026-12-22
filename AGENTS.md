@@ -50,5 +50,4 @@ pgrep -fl 'Pixpaste.app/Contents/MacOS/Pixpaste'
 
 修完一项删一项，不得新增：
 
-- `src/screens/settings.rs` 直接用 `nsh_base` 的 `tab` / `tabs`，应当先在 `src/ui/` 包一层。
 - `DESIGN.md` 第 9 节还有未勾选的项。

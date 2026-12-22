@@ -69,6 +69,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 - `button`: `Button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Sm`, `Md`) and `IconButton` wrapping `nsh_base::button()`; the toolbar's `toolbar_button`, and `toolbar_toggle` for a tool that is on or off, wrapping `nsh_base::toggle()`.
 - `switch`: Styled `Switch` wrapping `nsh_base::switch()` with fully styled track & thumb parts.
 - `select`: Styled `Select` wrapping `nsh_base::select()` with styled trigger, glass/popover popup, and focus/selected item states.
+- `tabs`: `tab_bar`, a segmented control wrapping `nsh_base::tabs()`.
 - `shortcut`: `shortcut_field` records a global shortcut from the keys pressed; `shortcut_label` writes one as the system does.
 - `badge`: `StatusBadge` (`Success`, `Warning`, `Neutral`, `Accent`) and `Kbd` shortcut keycap.
 - `surface`: `Card`, `SectionHeader`, `SettingRow` (optionally with a line for a value or prerequisite), `Separator`, `FloatingToolbarSurface`.
@@ -102,8 +103,8 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 
 | State Change | Tool & Tokens | Reduced Motion |
 | --- | --- | --- |
-| Sidebar / tab navigation hover & press | Transition `INSTANT` (120ms) wash; `FAST` (160ms) press scale `0.98` | Instant fill |
-| Active tab indicator / selected tab background | Transition `BASE` (220ms) background & text color transition | Instant swap |
+| Tab hover & press | Transition `INSTANT` (120ms) wash; `FAST` (160ms) press scale `0.98` | Instant fill |
+| Active tab indicator / selected tab background | One highlight slides to the chosen tab (`nsh_base`'s own spring); its icon & label change color, transition `INSTANT` (120ms) | The highlight jumps |
 | Switch toggle (smart detection, pin options, launch at login) | `nsh_base::switch()` track color + thumb translate (`FAST` 160ms) | Instant position |
 | Shortcut recording starts and ends | Border & text color transition (`INSTANT` 120ms); the keys held show at once | Instant color change |
 | Select popup open/close (save format, save behavior) | `nsh_base::select()` popup fade & slight rise (`BASE` 220ms) | Instant show/hide |

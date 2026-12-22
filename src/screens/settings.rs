@@ -3,8 +3,6 @@
 //! Created on demand when the user opens Settings from the menu bar tray and
 //! destroyed on close so idle memory returns immediately to baseline.
 
-use nsh_base::{SelectItem, tab, tabs};
-use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 use pixpaste_core::config::{ImageFormat, SaveBehavior};
 
@@ -12,9 +10,9 @@ use crate::platform;
 use crate::session::default_save_dir;
 use crate::state::{AppStore, ShortcutStatus};
 use crate::ui::{
-    BadgeTone, ButtonSize, ButtonVariant, IconName, IconSize, Motion, TextSize, action_button,
-    card, detail_text, icon, kbd, section_header, select_field, separator, setting_row,
-    setting_row_with, shortcut_field, status_badge, switch_control, ui_tokens,
+    BadgeTone, ButtonSize, ButtonVariant, IconName, TextSize, action_button, card, detail_text,
+    kbd, section_header, select_field, separator, setting_row, setting_row_with, shortcut_field,
+    status_badge, switch_control, tab_bar, ui_tokens,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +49,16 @@ pub fn settings_view(store: AppStore) -> impl IntoElement {
                 .border_b_1()
                 .border_color(move || ui_tokens().border)
                 .bg(move || ui_tokens().surface)
-                .child(tab_bar(active_tab)),
+                .child(tab_bar(
+                    "设置分类",
+                    active_tab,
+                    [
+                        (SettingsTab::General, IconName::Settings, "通用"),
+                        (SettingsTab::Capture, IconName::Capture, "截图"),
+                        (SettingsTab::SaveAndPin, IconName::Pin, "保存与贴图"),
+                        (SettingsTab::Permissions, IconName::Shield, "权限"),
+                    ],
+                )),
         )
         // Scrollable tab content
         .child(
@@ -109,72 +116,6 @@ pub fn settings_view(store: AppStore) -> impl IntoElement {
                     move || store.start_capture(),
                 )),
         )
-}
-
-fn tab_bar(active: Signal<SettingsTab>) -> impl IntoElement {
-    let entries = [
-        (SettingsTab::General, IconName::Settings, "通用"),
-        (SettingsTab::Capture, IconName::Capture, "截图"),
-        (SettingsTab::SaveAndPin, IconName::Pin, "保存与贴图"),
-        (SettingsTab::Permissions, IconName::Shield, "权限"),
-    ];
-
-    let mut list = tabs()
-        .orientation(Axis::Horizontal)
-        .accessibility_label("设置分类")
-        .flex_row()
-        .gap_1()
-        .p(px(3.0))
-        .rounded(px(9.0))
-        .bg(move || ui_tokens().canvas)
-        .indicator_style(|s| {
-            s.top(px(3.0))
-                .bottom(px(3.0))
-                .rounded(px(6.5))
-                .bg(move || ui_tokens().surface)
-                .shadow_sm()
-        });
-
-    for (tab_id, ic, label) in entries {
-        list = list.child(
-            tab()
-                .selected(move || active.get() == tab_id)
-                .on_press(move || active.set(tab_id))
-                .flex_1()
-                .h(px(28.0))
-                .px(px(8.0))
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .gap_1p5()
-                .rounded(px(6.5))
-                .cursor_pointer()
-                .transition_colors()
-                .duration(Motion::BASE)
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(move || ui_tokens().ring))
-                .child(icon(ic, IconSize::Sm, move || {
-                    if active.get() == tab_id {
-                        ui_tokens().primary
-                    } else {
-                        ui_tokens().muted_foreground
-                    }
-                }))
-                .child(
-                    text(label)
-                        .text_size(TextSize::SMALL)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || {
-                            if active.get() == tab_id {
-                                ui_tokens().foreground
-                            } else {
-                                ui_tokens().muted_foreground
-                            }
-                        }),
-                ),
-        );
-    }
-
-    list
 }
 
 fn general_tab(store: AppStore) -> impl IntoElement {
@@ -285,14 +226,11 @@ fn capture_tab(store: AppStore) -> impl IntoElement {
 }
 
 fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
-    let format_items = vec![
-        SelectItem::new(ImageFormat::Png.id(), ImageFormat::Png.display_name()),
-        SelectItem::new(ImageFormat::Jpeg.id(), ImageFormat::Jpeg.display_name()),
-        SelectItem::new(ImageFormat::Tiff.id(), ImageFormat::Tiff.display_name()),
-    ];
-    let save_mode_items = vec![
-        SelectItem::new(SaveBehavior::AskEveryTime.id(), "每次询问位置"),
-        SelectItem::new(SaveBehavior::QuickSave.id(), "直接存到默认位置"),
+    let formats = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Tiff]
+        .map(|f| (f.id(), f.display_name()));
+    let save_modes = [
+        (SaveBehavior::AskEveryTime.id(), "每次询问位置"),
+        (SaveBehavior::QuickSave.id(), "直接存到默认位置"),
     ];
 
     view()
@@ -304,7 +242,7 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
                     "图片格式",
                     select_field(
                         "图片格式",
-                        format_items,
+                        formats,
                         move || {
                             Some(SharedString::from(
                                 store.config.with(|c| c.image_format.id()),
@@ -327,7 +265,7 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
                     "保存方式",
                     select_field(
                         "保存方式",
-                        save_mode_items,
+                        save_modes,
                         move || {
                             Some(SharedString::from(
                                 store.config.with(|c| c.save_behavior.id()),
