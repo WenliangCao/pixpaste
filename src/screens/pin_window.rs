@@ -5,6 +5,7 @@
 //! the context menu and on the keyboard.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use nsh_core::desktop::WindowFrame;
 use nsh_core::element::desktop::{MenuItem, WindowRef, current_window, popup_menu};
@@ -19,6 +20,9 @@ use crate::ui::{Motion, focus_with_window, key_code, ui_tokens};
 
 /// Zoom of one `+` / `-` key press.
 const KEY_ZOOM: f64 = 1.12;
+
+/// How long after a click another one still makes it a double click: the system's default.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// Content of an independent floating pinned screenshot window.
 pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement + use<> {
@@ -38,6 +42,10 @@ pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement 
     let shown = signal(PinView::new(base));
     let hovered = signal(false);
     let root = element_ref();
+    // NSH 0.10.1 zooms a window whose drag region is double-clicked, even one that cannot be
+    // maximized, and keeps the press to itself. So right after a click the pin is no drag
+    // region, and the second press comes here.
+    let clicked = signal(0_u32);
 
     let zoom = {
         let window = window.clone();
@@ -109,13 +117,15 @@ pub fn pin_window_view(store: AppStore, pin: &PinImageData) -> impl IntoElement 
         .size_full()
         .focusable(true)
         .capture_keys(KeyCapture::All)
-        .window_drag(true)
+        .window_drag(move || clicked.get() == 0)
         .label("贴图")
         .opacity(move || shown.with(|v| v.opacity() as f32))
         .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
         .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
         .on_press(move |e: &PressEvent| {
             root.focus();
+            clicked.update(|n| *n += 1);
+            set_timeout(DOUBLE_CLICK, move || clicked.update(|n| *n -= 1));
             if e.clicks >= 2 && store.config.with_untracked(|c| c.pin_double_click_close) {
                 store.close_pin(pin_id);
             }
