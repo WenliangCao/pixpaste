@@ -2,7 +2,7 @@
 
 **Pixpaste** is an ultra-lightweight, native, future-open-source screenshot and screen-pinning tool built with **Rust**, **Native Shell (NSH)**, and macOS system services (`ScreenCaptureKit`, Accessibility) reached only through safe interfaces: the repository contains no `unsafe` code, and `unsafe_code = "forbid"` keeps it that way.
 
-Designed as a modern, open, first-principles alternative to Snipaste — preserving its effortless capture, smart auto-selection, and floating pin ergonomics with a smaller idle footprint (`14.5 MB` vs Snipaste's `37.7 MB`, both freshly launched on Apple Silicon; see the [comparison](docs/benchmarks/2026-12-21-snipaste/README.md) and the [one after optimizing](docs/benchmarks/2026-12-22-optimized/README.md)).
+Designed as a modern, open, first-principles alternative to Snipaste — preserving its effortless capture, smart auto-selection, and floating pin ergonomics with a smaller idle footprint (`14.5 MB` vs Snipaste's `37.7 MB`, both freshly launched on Apple Silicon; see the [comparison](docs/benchmarks/2026-12-21-snipaste/README.md) and the [latest one](docs/benchmarks/2026-12-22-reworked/README.md)).
 
 ## Phase 1 Features
 
