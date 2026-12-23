@@ -16,9 +16,10 @@ Pixpaste eliminates all three bottlenecks by design:
 | --- | --- |
 | Idle memory bloat | Pure Rust + NSH (`default-features = false`, zero JS VM, zero WebView, zero Qt). Resident menu-bar accessory process holds **zero open windows and zero image buffers** while idle. Settings window is created on demand and destroyed on close. |
 | Idle CPU / energy | 100% event-driven (`NSApplication` runloop + Carbon `RegisterEventHotKey` via NSH). Zero polling timers, zero background threads running while idle. |
-| Capture-to-photon latency | Every display is captured in parallel (`SCScreenshotManager`, by region, since a content filter leaves window shadows out; macOS before 15.2 falls back to a content filter), using display bounds read directly from `CGDisplay::active_displays` / `CGDisplayBounds`. The window list (`CGWindowListCopyWindowInfo`, ~0.35 ms warm) runs in parallel with pixel readback so windows are suggested on frame zero. The overlay is a non-activating panel, so the app in front stays as captured. Moving the pointer only re-binds the few small views over it. |
-| Pixel reading cost | The magnifier, the edge detector and the export share one buffer (`RgbaImage`, reference counted). The picture shown is a copy whose first pixel is 254/255 opaque, so that NSH puts it in an `IOSurface`. |
-| Smart detection stalls | 3-tier hybrid architecture: window list taken right after the capture (Tier 1) + **pure-Rust visual boundary detector** (Tier 3, about 2 ms in the background) + coalesced background-thread `AXUIElement` worker with spatial caching (Tier 2). Main thread never blocks. |
+| Capture-to-photon latency | Every display is captured in parallel (`SCScreenshotManager`, by region, since a content filter leaves window shadows out; macOS before 15.2 falls back to a content filter), using display bounds read directly from `CGDisplay::active_displays` / `CGDisplayBounds`. The window list (`CGWindowListCopyWindowInfo`, ~0.35 ms warm) runs in parallel with pixel readback so windows are suggested on frame zero. The overlay is a non-activating panel, so the app in front stays as captured. Moving the pointer only re-binds the few small views over it. A granted permission is not asked for again before a capture (20 ms each time); a capture that fails asks. |
+| Pixel reading cost | Core Graphics converts a capture to sRGB in strips, one per core. The edge detector and the export share the one buffer (`RgbaImage`, reference counted), and copying the whole picture shares it too. The picture shown is a copy whose first pixel is 254/255 opaque, so that NSH puts it in an `IOSurface`. The magnifier is that same picture, enlarged without smoothing and moved under its grid, so a move of the pointer draws nothing. |
+| Encoding cost | PNG, JPEG and TIFF are encoded in strips on all cores and joined into one ordinary file (`encode.rs`). |
+| Smart detection stalls | 3-tier hybrid architecture: window list taken right after the capture (Tier 1) + **pure-Rust visual boundary detector** (Tier 3, its index about 0.5 ms for a 2940 × 1912 display, built with the capture) + coalesced background-thread `AXUIElement` worker with spatial caching (Tier 2). Main thread never blocks. |
 | Memory retention after capture | The overlay windows own the `CaptureSession`; closing them drops the pixels and the edge indexes. A pin's window owns only its cropped copy. There is no global registry of images. An opaque buffer would be shown as a `CGImage`, whose decoded copy Core Graphics keeps after the window closes (`RgbaImage::surface_pixels`). |
 | Window edges | When the selection is exactly a window's frame, that window is captured again on its own (desktop-independent filter, no shadow, ~150 ms). Its clear corners and its outermost point replace the frozen pixels, which carry the desktop and the border the screen draws; the rest stays frozen. PNG and TIFF keep the alpha; JPEG puts it over white. If the window is gone, the frozen pixels are used. |
 | Color accuracy | Pixels are converted to sRGB as they are read, which may round a channel by 1/255, so the magnifier's `#RRGGBB` is the value CSS and design tools use, and exports are tagged sRGB with Retina DPI (`72 * scale`). The cost: Display P3 colors outside sRGB are clipped. |
@@ -32,10 +33,12 @@ Pixpaste/
 │   ├── geometry.rs             # Multi-display logical/physical pixel coordinate math & HUD layout
 │   ├── overlay.rs              # What one display's overlay shows: selection + smart candidates
 │   ├── selection.rs            # Interactive selection state machine (hover/drag/move/8-handle resize/1px nudge)
-│   ├── detect.rs               # 3-tier smart auto-detection (occlusion solver + integral-image visual edge detector)
-│   ├── image.rs                # Owned sRGB pixels: crop, PNG / JPEG / TIFF encoding
+│   ├── detect.rs               # 3-tier smart auto-detection (occlusion solver + bit-per-cell visual edge detector)
+│   ├── image.rs                # Owned sRGB pixels: drawing in strips, crop, cut out, overlay
+│   ├── encode.rs               # PNG / JPEG / TIFF, encoded in strips on all cores
+│   ├── parallel.rs             # Work shared out to all cores
 │   ├── pin.rs                  # Zoom and opacity of a pinned image
-│   ├── color.rs                # Pixel sampling, magnifier grid, HEX/RGB/HSL formatting
+│   ├── color.rs                # Pixel sampling, HEX/RGB/HSL formatting
 │   ├── config.rs               # Versioned persistent user configuration
 │   └── platform.rs             # Permission status and capture metrics a backend reports
 └── src/                        # NSH Rust app crate (`nsh-app-pixpaste`)
@@ -63,7 +66,7 @@ When capture begins, Pixpaste constructs a per-display detection context:
 3. **Tier 3 — Pure-Rust Visual Boundary Detector**
    - Works on **every app, website, canvas, PDF, and image with zero extra permissions**.
    - Marks, on a 2× downsampled grid, the cells whose color differs from the one above ($E_h$) and from the one to the left ($E_v$) by 14 or more in a channel ($\max(|\Delta R|, |\Delta G|, |\Delta B|)$).
-   - Keeps one bit per cell: $E_h$ row by row, $E_v$ column by column. The edge density along **any** horizontal or vertical segment is then the number of set bits in a few adjacent words. A 2940 × 1912 display takes 0.34 MiB.
+   - Keeps one bit per cell: $E_h$ row by row, $E_v$ column by column. The edge density along **any** horizontal or vertical segment is then the number of set bits in a few adjacent words. A 2940 × 1912 display takes 0.34 MiB. The loops take the channels apart in groups of 64 cells, which the compiler turns into SIMD without `unsafe`.
    - From the cursor `(cx, cy)`, outward scans identify high-continuity enclosing top/bottom/left/right boundary lines across multiple scales (tight card/image → panel → outer container), verifies 4-sided visual coherence, and snaps each boundary to exact 1px full-resolution peak gradient.
 4. **Unified Candidate Hierarchy**
    - Merges Tier 1 + Tier 2 + Tier 3 candidates containing the cursor, clips to display bounds, deduplicates rects within 3pt tolerance, and orders innermost-to-outermost.
