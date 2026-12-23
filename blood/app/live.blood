@@ -21,7 +21,7 @@ pub fn bench_capture() -> str needs { Screen, Readers } fails { CaptureError, pi
     for run in 0..6u32 {
         let pool = Rt.pool_push()
         let start = std.perf.now_ns()
-        let f = freeze()?
+        let f = freeze(false)?
         let capture = since(start)
         start = std.perf.now_ns()
         let bounds: Vec<pix.Rect> = []

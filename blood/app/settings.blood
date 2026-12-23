@@ -1,0 +1,494 @@
+/// The settings window and the prompt for the permission to capture.
+namespace app
+
+pub struct Settings {
+    window: Obj
+    /// What the chosen tab shows; it is built again when that changes.
+    body: Obj
+    error: Obj
+    tab: i64
+    /// The view that hears the keys of a new shortcut, on the first tab.
+    recorder: Obj
+    recorder_box: Obj
+    recorder_text: Obj
+    recording: bool
+}
+
+const WIDTH: f64 = 560.0
+const HEIGHT: f64 = 512.0
+const HEADER: f64 = 54.0
+const FOOTER: f64 = 48.0
+const MARGIN: f64 = 16.0
+const ROW: f64 = 44.0
+const PADDING: f64 = 14.0
+const BODY_TEXT: f64 = 13.0
+const TITLE_TEXT: f64 = 15.0
+
+/// Titled, closable and miniaturizable.
+const WINDOW_STYLE: u64 = 1 | 2 | 4
+
+/// The keys of a capture, two to a line. The toolbar already shows its own.
+const CAPTURE_KEYS: [(str, str); 8] = [
+    ("Tab", "切换识别层级"),
+    ("⌘A", "全选"),
+    ("方向键", "移动选区"),
+    ("⇧方向键", "调整大小"),
+    ("⌥方向键", "移动 1 像素"),
+    ("Esc", "取消"),
+    ("C", "复制颜色"),
+    ("⇧", "切换颜色格式"),
+]
+
+/// Where the next thing goes.
+priv struct Page { view: Obj, delegate: Obj, y: f64 = 12.0, card_top: f64 = 0.0, rows: u64 = 0 }
+
+priv fn put(parent: Obj, v: Obj, x: f64, y: f64, w: f64, h: f64) needs { Ap } {
+    Ap.set_frame(v, objc.CgRect.new(x, y, w, h))
+    Ap.add(parent, v)
+}
+
+priv fn label(text: str, size: f64, weight: f64, tone: Tone) -> Obj needs { Ui } {
+    let l = Ap.label(Ap.field_class(), ns(text))
+    Ap.set_font(l, font(size, weight))
+    Ap.set_text_color(l, tone.color())
+    Ap.fit(l)
+    l
+}
+
+priv fn panel(fill: Tone, border: Tone, radius: f64) -> Obj needs { Ui } {
+    let b = Ap.init_view(Rt.alloc(Ap.box_class()), objc.CgRect.new(0.0, 0.0, 10.0, 10.0))
+    Ap.set_box_type(b, 4)
+    Ap.set_title_position(b, 0)
+    Ap.set_fill(b, fill.color())
+    Ap.set_border_color(b, border.color())
+    Ap.set_border_width(b, 1.0)
+    Ap.set_radius(b, radius)
+    Fd.autorelease(b)
+}
+
+/// A strip of color without a border.
+priv fn strip(tone: Tone) -> Obj needs { Ui } {
+    let b = panel(tone, tone, 0.0)
+    Ap.set_border_width(b, 0.0)
+    b
+}
+
+priv fn push_button(delegate: Obj, title: str, tag: i64, primary: bool) -> Obj needs { Ui } {
+    let b = Ap.button(Ap.button_class(), ns(title), delegate, Rt.sel(c"pixUsed:"))
+    Ap.set_tag(b, tag)
+    if primary { Ap.set_bezel_color(b, PRIMARY.color()) }
+    Ap.fit(b)
+    b
+}
+
+priv fn with_icon(b: Obj, svg: str) -> Obj needs { Ui } {
+    Ap.set_image(b, .Some(icon(svg, 14.0)))
+    Ap.set_image_position(b, 2)
+    Ap.set_image_hugs(b, true)
+    Ap.fit(b)
+    b
+}
+
+priv fn section(mut p: Page, title: str) needs { Ui } {
+    let l = label(title, 12.0, SEMIBOLD, MUTED)
+    let s = Ap.frame(l).size
+    put(p.view, l, MARGIN + 4.0, p.y, s.width, s.height)
+    p.y += 22.0
+}
+
+/// A card for `rows` rows.
+priv fn card(mut p: Page, rows: u64) needs { Ui } { card_of(mut p, rows.to_f64() * ROW) }
+
+priv fn card_of(mut p: Page, height: f64) needs { Ui } {
+    put(p.view, panel(SURFACE, BORDER, 10.0), MARGIN, p.y, WIDTH - 2.0 * MARGIN, height)
+    p.card_top = p.y
+    p.rows = 0
+    p.y += height + 14.0
+}
+
+/// A row of the card: its name, what is known of it, and controls from the right edge inwards.
+priv fn row(mut p: Page, title: str, detail: str, controls: [Obj]) needs { Ui } {
+    let top = p.card_top + p.rows.to_f64() * ROW
+    if p.rows > 0 { put(p.view, strip(BORDER), MARGIN + PADDING, top, WIDTH - 2.0 * MARGIN - PADDING, 1.0) }
+    let right = WIDTH - MARGIN - PADDING
+    for c in controls {
+        let s = Ap.frame(c).size
+        right -= s.width
+        put(p.view, c, right, top + ((ROW - s.height) / 2.0).round(), s.width, s.height)
+        right -= 8.0
+    }
+    let name = label(title, BODY_TEXT, REGULAR, FOREGROUND)
+    let s = Ap.frame(name).size
+    let both = if detail.is_empty() { s.height } else { s.height + 15.0 }
+    put(p.view, name, MARGIN + PADDING - 2.0, top + ((ROW - both) / 2.0).round(), s.width, s.height)
+    if !detail.is_empty() {
+        let more = label(detail, 12.0, REGULAR, MUTED)
+        Ap.set_line_break(more, 5)
+        put(p.view, more, MARGIN + PADDING - 2.0, top + ((ROW - both) / 2.0).round() + s.height - 1.0, right - MARGIN - PADDING, 15.0)
+    }
+    p.rows += 1
+}
+
+priv fn toggle(p: Page, name: str, tag: i64, on: bool) -> Obj needs { Ui } {
+    let s = Fd.autorelease(Rt.new(Ap.switch_class()))
+    Ap.set_control_size(s, 1)
+    Ap.set_tag(s, tag)
+    Ap.set_target(s, p.delegate)
+    Ap.set_action(s, Rt.sel(c"pixUsed:"))
+    Ap.set_state(s, if on { 1 } else { 0 })
+    Ap.set_name(s, ns(name))
+    Ap.fit(s)
+    s
+}
+
+priv fn choice(p: Page, name: str, tag: i64, titles: [str], chosen: i64) -> Obj needs { Ui } {
+    let c = Fd.autorelease(Ap.init_popup(Rt.alloc(Ap.popup_class()), objc.CgRect.new(0.0, 0.0, 160.0, 24.0), false))
+    for t in titles { Ap.add_choice(c, ns(t)) }
+    Ap.choose(c, chosen)
+    Ap.set_tag(c, tag)
+    Ap.set_target(c, p.delegate)
+    Ap.set_action(c, Rt.sel(c"pixUsed:"))
+    Ap.set_name(c, ns(name))
+    Ap.fit(c)
+    c
+}
+
+/// A word on a tint of its color.
+priv fn badge(text: str, tone: Tone, tint: Tone) -> Obj needs { Ui } {
+    let b = panel(tint, tint, 6.0)
+    Ap.set_border_width(b, 0.0)
+    let l = label(text, 12.0, MEDIUM, tone)
+    let s = Ap.frame(l).size
+    Ap.set_frame(b, objc.CgRect.new(0.0, 0.0, s.width + 12.0, s.height + 6.0))
+    Ap.set_margins(b, objc.CgSize { width: 0.0, height: 0.0 })
+    put(Ap.content(b), l, 6.0, 3.0, s.width, s.height)
+    b
+}
+
+pub fn App.open_settings(mut a: App) needs { Ui } {
+    if a.settings.is_empty() { a.make_settings() }
+    Ap.activate(the_app(), true)
+    Ap.show_with_keys(a.settings[0].window, .None)
+}
+
+priv fn new_window(a: App, title: str, width: f64, height: f64, style: u64) -> Obj needs { Ui } {
+    let w = Ap.init_window(Rt.alloc(a.classes.window), objc.CgRect.new(0.0, 0.0, width, height), style, 2, false)
+    Ap.set_released_when_closed(w, false)
+    Ap.set_title(w, ns(title))
+    Ap.set_background(w, CANVAS.color())
+    Ap.set_delegate(w, a.delegate)
+    let root = new_view(a.classes, pix.Rect.new(0.0, 0.0, width, height))
+    Ap.set_content(w, root)
+    Rt.release(root)
+    Ap.center(w)
+    w
+}
+
+priv fn App.make_settings(mut a: App) needs { Ui } {
+    let window = new_window(a, "Pixpaste 偏好设置", WIDTH, HEIGHT, WINDOW_STYLE)
+    let root = Ap.content(window)
+    let body = new_view(a.classes, pix.Rect.new(0.0, HEADER, WIDTH, HEIGHT - HEADER - FOOTER))
+    Ap.add(root, body)
+    Rt.release(body)
+
+    put(root, strip(SURFACE), 0.0, 0.0, WIDTH, HEADER)
+    put(root, strip(BORDER), 0.0, HEADER - 1.0, WIDTH, 1.0)
+    let tabs = Fd.autorelease(Rt.new(Ap.segments_class()))
+    let titles = ["通用", "截图", "保存与贴图", "权限"]
+    let icons = [ICON_SETTINGS, ICON_CAPTURE, ICON_PIN, ICON_SHIELD]
+    Ap.set_segments(tabs, 4)
+    for i in 0..4u64 {
+        Ap.set_segment_label(tabs, ns(titles[i]), i.to_i64())
+        Ap.set_segment_image(tabs, icon(icons[i], 14.0), i.to_i64())
+        Ap.set_segment_width(tabs, 128.0, i.to_i64())
+    }
+    Ap.select_segment(tabs, 0)
+    Ap.set_tag(tabs, SET_TAB)
+    Ap.set_target(tabs, a.delegate)
+    Ap.set_action(tabs, Rt.sel(c"pixUsed:"))
+    Ap.set_name(tabs, ns("设置分类"))
+    Ap.fit(tabs)
+    let s = Ap.frame(tabs).size
+    put(root, tabs, ((WIDTH - s.width) / 2.0).round(), ((HEADER - s.height) / 2.0).round(), s.width, s.height)
+
+    let foot = HEIGHT - FOOTER
+    put(root, strip(SURFACE), 0.0, foot, WIDTH, FOOTER)
+    put(root, strip(BORDER), 0.0, foot, WIDTH, 1.0)
+    let capture = with_icon(push_button(a.delegate, "立即截图", SET_CAPTURE, true), ICON_CAPTURE)
+    let reset = push_button(a.delegate, "恢复默认", SET_RESET, false)
+    let right = WIDTH - 20.0
+    for b in [capture, reset] {
+        let s = Ap.frame(b).size
+        right -= s.width
+        put(root, b, right, foot + ((FOOTER - s.height) / 2.0).round(), s.width, s.height)
+        right -= 8.0
+    }
+    let error = label("", 12.0, REGULAR, DESTRUCTIVE)
+    Ap.set_line_break(error, 4)
+    put(root, error, 20.0, foot + 16.0, right - 24.0, 16.0)
+
+    let nothing = Obj.at(0)
+    a.settings.push(Settings {
+        window, body, error, tab: 0, recorder: nothing, recorder_box: nothing, recorder_text: nothing, recording: false,
+    })
+    a.refresh_settings()
+    a.show_error()
+}
+
+pub fn App.show_error(a: App) needs { Ap, Fd } { for s in a.settings { Ap.set_text(s.error, ns(a.error)) } }
+
+/// Builds the chosen tab again.
+pub fn App.refresh_settings(mut a: App) needs { Ui } {
+    if a.settings.is_empty() { return }
+    a.end_recording("")
+    let body = a.settings[0].body
+    a.settings[0].recorder = Obj.at(0)
+    loop {
+        let old = Ap.subviews(body)
+        let count = Fd.count(old)
+        if count == 0 { break }
+        Ap.remove(Fd.item(old, count - 1))
+    }
+    let p = Page { view: body, delegate: a.delegate }
+    match a.settings[0].tab {
+        0 => a.general_tab(mut p)
+        1 => a.capture_tab(mut p)
+        2 => a.save_tab(mut p)
+        _ => a.permissions_tab(mut p)
+    }
+}
+
+priv fn login_item() -> Obj needs { Ap } { Ap.login_item(Ap.service_class()) }
+
+priv fn App.general_tab(mut a: App, mut p: Page) needs { Ui } {
+    card(mut p, 2)
+    let frame = panel(SURFACE, BORDER, 7.0)
+    Ap.set_frame(frame, objc.CgRect.new(0.0, 0.0, 164.0, 30.0))
+    if a.shortcut is .None {
+        row(mut p, "截图快捷键", "", [frame, badge("已被占用", WARNING, WARNING_TINT)])
+    } else {
+        row(mut p, "截图快捷键", "", [frame])
+    }
+    let at = rect_of(Ap.frame(frame))
+    let text = label("", BODY_TEXT, MEDIUM, FOREGROUND)
+    Ap.set_alignment(text, 1)
+    put(p.view, text, at.x, at.y + 7.0, at.width, 16.0)
+    let recorder = new_view(a.classes, at)
+    Ap.set_name(recorder, ns("截图快捷键"))
+    Ap.add(p.view, recorder)
+    Rt.release(recorder)
+    a.settings[0].recorder = recorder
+    a.settings[0].recorder_box = frame
+    a.settings[0].recorder_text = text
+    a.show_shortcut()
+    row(mut p, "登录时启动", "", [toggle(p, "登录时启动", SET_LOGIN, Ap.login_status(login_item()) == 1)])
+
+    card(mut p, 1)
+    let version = text_of(Fd.info(Fd.main_bundle(Fd.bundle_class()), ns("CFBundleShortVersionString")))
+    row(mut p, "版本", version, [])
+
+    section(mut p, "截图中的按键")
+    let top = p.y
+    card_of(mut p, 4.0 * 24.0 + 20.0)
+    let half = (WIDTH - 2.0 * MARGIN - 2.0 * PADDING - 24.0) / 2.0
+    for i in 0..8u64 {
+        let (keys, action) = CAPTURE_KEYS[i]
+        let x = MARGIN + PADDING + (i % 2).to_f64() * (half + 24.0)
+        let y = top + 10.0 + (i / 2).to_f64() * 24.0
+        let name = label(action, 12.0, REGULAR, FOREGROUND)
+        let s = Ap.frame(name).size
+        put(p.view, name, x - 2.0, y + 4.0, s.width, s.height)
+        let key = badge(keys, MUTED, SECONDARY)
+        let k = Ap.frame(key).size
+        put(p.view, key, x + half - k.width, y + 1.0, k.width, k.height)
+    }
+}
+
+priv fn App.capture_tab(a: App, mut p: Page) needs { Ui } {
+    section(mut p, "自动识别")
+    card(mut p, 3)
+    row(mut p, "窗口", "", [toggle(p, "识别窗口", SET_WINDOWS, a.config.detect_windows)])
+    let missing = if Cg.trusted() { "" } else { "需要「辅助功能」权限" }
+    row(mut p, "界面元素", missing, [toggle(p, "识别界面元素", SET_ELEMENTS, a.config.detect_accessibility)])
+    row(mut p, "画面区域", "", [toggle(p, "识别画面区域", SET_REGIONS, a.config.detect_visual_regions)])
+    card(mut p, 2)
+    row(mut p, "放大镜", "", [toggle(p, "放大镜", SET_MAGNIFIER, a.config.show_magnifier)])
+    row(mut p, "双击选区复制", "", [toggle(p, "双击选区复制", SET_DOUBLE_COPY, a.config.double_click_to_copy)])
+}
+
+const FORMATS: [pix.Format; 3] = [.Png, .Jpeg, .Tiff]
+
+priv fn App.save_tab(a: App, mut p: Page) needs { Ui } {
+    section(mut p, "保存")
+    card(mut p, 3)
+    let format = a.config.format()
+    let chosen: i64 = 0
+    for i in 0..3u64 { if FORMATS[i] == format { chosen = i.to_i64() } }
+    row(mut p, "图片格式", "", [choice(p, "图片格式", SET_FORMAT, ["PNG", "JPEG", "TIFF"], chosen)])
+    let mode: i64 = if a.config.saves_quickly() { 1 } else { 0 }
+    row(mut p, "保存方式", "", [choice(p, "保存方式", SET_SAVING, ["每次询问位置", "直接存到默认位置"], mode)])
+    let folder = save_folder(a.config)
+    row(mut p, "默认位置", folder, [push_button(p.delegate, "更改…", SET_FOLDER, false)])
+    section(mut p, "贴图")
+    card(mut p, 3)
+    row(mut p, "阴影", "", [toggle(p, "贴图阴影", SET_SHADOW, a.config.pin_shadow)])
+    row(mut p, "双击关闭", "", [toggle(p, "双击贴图关闭", SET_DOUBLE_CLOSE, a.config.pin_double_click_close)])
+    row(mut p, "滚轮缩放", "", [toggle(p, "滚轮缩放贴图", SET_SCROLL_ZOOM, a.config.pin_scroll_zoom)])
+}
+
+priv fn allowed(yes: bool, otherwise: Tone, tint: Tone) -> Obj needs { Ui } {
+    if yes { badge("已授权", SUCCESS, SUCCESS_TINT) } else { badge("未授权", otherwise, tint) }
+}
+
+priv fn App.permissions_tab(a: App, mut p: Page) needs { Ui } {
+    let refresh = with_icon(push_button(p.delegate, "刷新", SET_REFRESH, false), ICON_REFRESH)
+    let s = Ap.frame(refresh).size
+    put(p.view, refresh, WIDTH - MARGIN - s.width, p.y - 6.0, s.width, s.height)
+    section(mut p, "系统权限")
+    p.y += 6.0
+    card(mut p, 2)
+    let capture = allowed(Cg.can_capture(), WARNING, WARNING_TINT)
+    row(mut p, "屏幕录制", "", [push_button(p.delegate, "系统设置…", ALLOW_CAPTURE, false), capture])
+    let elements = allowed(Cg.trusted(), MUTED, SECONDARY)
+    row(mut p, "辅助功能（可选）", "", [push_button(p.delegate, "系统设置…", ALLOW_ELEMENTS, false), elements])
+}
+
+/// A control of the settings was used.
+pub fn App.setting_used(mut a: App, tag: i64, sender: Obj) needs { Ui } {
+    let on = Rt.responds(sender, Rt.sel(c"state")) && Ap.state(sender) == 1
+    match tag {
+        SET_TAB => {
+            a.settings[0].tab = Ap.segment(sender)
+            refresh_later()
+            return
+        }
+        SET_REFRESH => {
+            refresh_later()
+            return
+        }
+        SET_LOGIN => {
+            let _ = if on { Ap.enable_login(login_item(), .None) } else { Ap.disable_login(login_item(), .None) }
+            refresh_later()
+            return
+        }
+        SET_FOLDER => {
+            let folder = save_folder(a.config)
+            if a.folder_panel.is_nil() { a.folder_panel = ask_folder(folder) }
+            return
+        }
+        SET_RESET => {
+            a.config = pix.Config {}
+            a.take_shortcut()
+            a.refresh_menu()
+            refresh_later()
+        }
+        SET_WINDOWS => { a.config.detect_windows = on }
+        SET_ELEMENTS => { a.config.detect_accessibility = on }
+        SET_REGIONS => { a.config.detect_visual_regions = on }
+        SET_MAGNIFIER => { a.config.show_magnifier = on }
+        SET_DOUBLE_COPY => { a.config.double_click_to_copy = on }
+        SET_FORMAT => { a.config.image_format = FORMATS[std.num.clamp(Ap.chosen(sender), 0, 2).to_u64()].id() }
+        SET_SAVING => { a.config.save_behavior = if Ap.chosen(sender) == 1 { pix.QUICK_SAVE } else { pix.ASK_EVERY_TIME } }
+        SET_SHADOW => { a.config.pin_shadow = on }
+        SET_DOUBLE_CLOSE => { a.config.pin_double_click_close = on }
+        SET_SCROLL_ZOOM => { a.config.pin_scroll_zoom = on }
+        _ => { return }
+    }
+    a.config_changed()
+}
+
+// Recording a shortcut
+
+const NONE_HELD: Held = Held {}
+const PRESS_KEYS: str = "按下快捷键"
+
+priv fn App.show_shortcut(a: App) needs { Ui } {
+    let s = a.settings[0]
+    let tone = if s.recording { PRIMARY } else { FOREGROUND }
+    Ap.set_text(s.recorder_text, ns(if s.recording { PRESS_KEYS } else { shortcut_label(a.config.capture_shortcut) }))
+    Ap.set_text_color(s.recorder_text, tone.color())
+    let edge = if s.recording { PRIMARY } else { BORDER }
+    Ap.set_border_color(s.recorder_box, edge.color())
+}
+
+pub fn App.toggle_recording(mut a: App) needs { Ui } {
+    if a.settings[0].recording { a.end_recording(""); return }
+    // Lets the present keys through to be pressed.
+    a.drop_shortcut()
+    a.settings[0].recording = true
+    let recorder = a.settings[0].recorder
+    let _ = Rt.set_ivar(recorder, c"_takes", 1)
+    let _ = Ap.focus(a.settings[0].window, .Some(recorder))
+    a.show_shortcut()
+}
+
+/// Ends the recording with `new` as the shortcut, or as it was if that is empty.
+pub fn App.end_recording(mut a: App, new: str) needs { Ui } {
+    if a.settings.is_empty() || !a.settings[0].recording { return }
+    a.settings[0].recording = false
+    let _ = Rt.set_ivar(a.settings[0].recorder, c"_takes", 0)
+    if !new.is_empty() {
+        a.config.capture_shortcut = new.clone()
+        a.config_changed()
+    }
+    a.take_shortcut()
+    a.refresh_menu()
+    a.show_shortcut()
+    refresh_later()
+}
+
+pub fn App.record_key(mut a: App, code: u16, held: Held) needs { Ui } {
+    if !a.settings[0].recording { return }
+    if code == ESCAPE && held == NONE_HELD { a.end_recording(""); return }
+    let pressed = Shortcut { code, held }
+    match pressed.record() {
+        .NoKey => ()
+        .Bare => Ap.set_text(a.settings[0].recorder_text, ns("需要加 ⌃、⌥ 或 ⌘"))
+        .Taken(text) => a.end_recording(text)
+    }
+}
+
+pub fn App.record_held(a: App, held: Held) needs { Ui } {
+    if !a.settings[0].recording { return }
+    let signs = held.signs()
+    Ap.set_text(a.settings[0].recorder_text, ns(if signs.is_empty() { PRESS_KEYS } else { "$signs…" }))
+}
+
+// The prompt
+
+const PROMPT_WIDTH: f64 = 460.0
+const PROMPT_HEIGHT: f64 = 150.0
+
+/// Tells how to allow captures.
+pub fn App.open_prompt(mut a: App) needs { Ui } {
+    if a.prompt.is_nil() {
+        let window = new_window(a, "屏幕录制权限", PROMPT_WIDTH, PROMPT_HEIGHT, 1 | 2)
+        let root = Ap.content(window)
+        put(root, panel(ACCENT_TINT, ACCENT_TINT, 10.0), 20.0, 20.0, 38.0, 38.0)
+        let shield = Fd.autorelease(Rt.new(Ap.image_view_class()))
+        Ap.set_image(shield, .Some(icon(ICON_SHIELD, 20.0)))
+        Ap.set_tint(shield, PRIMARY.color())
+        put(root, shield, 29.0, 29.0, 20.0, 20.0)
+        let title = label("需要「屏幕录制」权限", TITLE_TEXT, SEMIBOLD, FOREGROUND)
+        put(root, title, 68.0, 16.0, 370.0, 20.0)
+        let how = Ap.wrapping_label(Ap.field_class(), ns("在「系统设置 → 隐私与安全性 → 录屏与系统录音」中打开 Pixpaste，再点「重新打开」。"))
+        Ap.set_font(how, font(12.0, REGULAR))
+        Ap.set_text_color(how, MUTED.color())
+        Ap.set_selectable(how, false)
+        put(root, how, 68.0, 38.0, 372.0, 34.0)
+        let reopen = with_icon(push_button(a.delegate, "重新打开", PROMPT_REOPEN, false), ICON_REFRESH)
+        let r = Ap.frame(reopen).size
+        put(root, reopen, 20.0, PROMPT_HEIGHT - 20.0 - r.height, r.width, r.height)
+        let right = PROMPT_WIDTH - 20.0
+        let allow = with_icon(push_button(a.delegate, "打开系统设置", ALLOW_CAPTURE, true), ICON_SETTINGS)
+        for b in [allow, push_button(a.delegate, "关闭", PROMPT_CLOSE, false)] {
+            let s = Ap.frame(b).size
+            right -= s.width
+            put(root, b, right, PROMPT_HEIGHT - 20.0 - s.height, s.width, s.height)
+            right -= 8.0
+        }
+        a.prompt = window
+    }
+    Ap.activate(the_app(), true)
+    Ap.show_with_keys(a.prompt, .None)
+}

@@ -10,6 +10,8 @@ pub extern service Ap {
     @objc("run") fn run(a: Obj)
     @objc("terminate:") fn quit(a: Obj, sender: Option<Obj>)
     @objc("activateIgnoringOtherApps:") fn activate(a: Obj, v: bool)
+    @objc("effectiveAppearance") fn current_appearance(o: Obj) -> Obj
+    @objc("bestMatchFromAppearancesWithNames:") fn best_match(a: Obj, names: Obj) -> Option<Obj>
     @objc("setAppearance:") fn set_appearance(o: Obj, a: Option<Obj>)
     @objc_class("NSAppearance") fn appearance_class() -> objc.ObjcClass
     @objc("appearanceNamed:") fn appearance(c: objc.ObjcClass, name: Obj) -> Obj
@@ -37,6 +39,7 @@ pub extern service Ap {
     @objc("close") fn close(w: Obj)
     @objc("center") fn center(w: Obj)
     @objc("frame") fn frame(o: Obj) -> objc.CgRect
+    @objc("setFrameOrigin:") fn set_origin(v: Obj, move p: objc.CgPoint)
     @objc("setFrame:display:") fn set_window_frame(w: Obj, move r: objc.CgRect, draw: bool)
     @objc("setContentAspectRatio:") fn set_ratio(w: Obj, move s: objc.CgSize)
     @objc("setContentMinSize:") fn set_least(w: Obj, move s: objc.CgSize)
@@ -45,6 +48,7 @@ pub extern service Ap {
     @objc("performWindowDragWithEvent:") fn drag(w: Obj, event: Obj)
     @objc("displayIfNeeded") fn display(w: Obj)
     @objc("windowNumber") fn window_number(w: Obj) -> i64
+    @objc("backingScaleFactor") fn scale(w: Obj) -> f64
 
     // Views
     @objc_class("NSView") fn view_class() -> objc.ObjcClass
@@ -60,6 +64,7 @@ pub extern service Ap {
     @objc("setLayer:") fn set_layer(v: Obj, l: Obj)
     @objc("layer") fn layer(v: Obj) -> Obj
     @objc("setHidden:") fn set_hidden(v: Obj, y: bool)
+    @objc("setNeedsDisplay:") fn redraw(v: Obj, y: bool)
     @objc("setAutoresizingMask:") fn set_resizing(v: Obj, m: u64)
     @objc("setToolTip:") fn set_tip(v: Obj, s: Obj)
     @objc("setAccessibilityLabel:") fn set_name(v: Obj, s: Obj)
@@ -102,6 +107,7 @@ pub extern service Ap {
     @objc("setImage:") fn set_image(b: Obj, i: Option<Obj>)
     @objc("setImagePosition:") fn set_image_position(b: Obj, v: u64)
     @objc("setImageHugsTitle:") fn set_image_hugs(b: Obj, v: bool)
+    @objc("setBordered:") fn set_bordered(b: Obj, v: bool)
     @objc("setBezelStyle:") fn set_bezel(b: Obj, v: u64)
     @objc("setBezelColor:") fn set_bezel_color(b: Obj, c: Obj)
     @objc("setButtonType:") fn set_button_type(b: Obj, v: u64)
@@ -159,12 +165,14 @@ pub extern service Ap {
     @objc("systemFontOfSize:weight:") fn font(c: objc.ObjcClass, size: f64, weight: f64) -> Obj
     @objc("monospacedDigitSystemFontOfSize:weight:") fn digit_font(c: objc.ObjcClass, size: f64, weight: f64) -> Obj
     @objc("monospacedSystemFontOfSize:weight:") fn mono_font(c: objc.ObjcClass, size: f64, weight: f64) -> Obj
+    @objc_class("NSImageView") fn image_view_class() -> objc.ObjcClass
     @objc_class("NSImage") fn image_class() -> objc.ObjcClass
     @objc("initWithData:") fn init_image(i: Obj, data: Obj) -> Obj
     @objc("setTemplate:") fn set_template(i: Obj, v: bool)
     @objc("setSize:") fn set_image_size(i: Obj, move s: objc.CgSize)
 
     // The menu bar and menus
+    @objc("removeAllItems") fn clear_menu(m: Obj)
     @objc_class("NSStatusBar") fn status_bar_class() -> objc.ObjcClass
     @objc("systemStatusBar") fn status_bar(c: objc.ObjcClass) -> Obj
     @objc("statusItemWithLength:") fn status_item(b: Obj, length: f64) -> Obj

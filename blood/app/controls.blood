@@ -1,0 +1,157 @@
+/// AppKit's controls as the app uses them, and what each of them is called in [[Event.Used]].
+namespace app
+
+pub const TOOL_MOSAIC: i64 = 1
+pub const TOOL_PIN: i64 = 2
+pub const TOOL_SAVE: i64 = 3
+pub const TOOL_COPY: i64 = 4
+pub const TOOL_CANCEL: i64 = 5
+
+pub const MENU_CAPTURE: i64 = 10
+pub const MENU_CLOSE_PINS: i64 = 11
+pub const MENU_SETTINGS: i64 = 12
+pub const MENU_QUIT: i64 = 13
+
+pub const PIN_COPY: i64 = 20
+pub const PIN_SAVE: i64 = 21
+pub const PIN_ACTUAL: i64 = 22
+pub const PIN_OPAQUE: i64 = 23
+pub const PIN_THREE_QUARTERS: i64 = 24
+pub const PIN_HALF: i64 = 25
+pub const PIN_CLOSE: i64 = 26
+
+pub const SET_TAB: i64 = 40
+pub const SET_LOGIN: i64 = 41
+pub const SET_WINDOWS: i64 = 42
+pub const SET_ELEMENTS: i64 = 43
+pub const SET_REGIONS: i64 = 44
+pub const SET_MAGNIFIER: i64 = 45
+pub const SET_DOUBLE_COPY: i64 = 46
+pub const SET_FORMAT: i64 = 47
+pub const SET_SAVING: i64 = 48
+pub const SET_FOLDER: i64 = 49
+pub const SET_SHADOW: i64 = 50
+pub const SET_DOUBLE_CLOSE: i64 = 51
+pub const SET_SCROLL_ZOOM: i64 = 52
+pub const SET_RESET: i64 = 53
+pub const SET_CAPTURE: i64 = 54
+pub const SET_REFRESH: i64 = 55
+pub const ALLOW_CAPTURE: i64 = 56
+pub const ALLOW_ELEMENTS: i64 = 57
+
+pub const PROMPT_REOPEN: i64 = 60
+pub const PROMPT_CLOSE: i64 = 61
+
+/// A button titled `title` with `key` beside it, quieter.
+priv fn tool(delegate: Obj, svg: str, title: str, key: str, tag: i64, primary: bool) -> Obj needs { Ui } {
+    let b = Ap.button(Ap.button_class(), ns(title), delegate, Rt.sel(c"pixUsed:"))
+    Ap.set_tag(b, tag)
+    Ap.set_no_focus(b, true)
+    Ap.set_control_size(b, 3)
+    if primary {
+        Ap.set_bezel(b, 1)
+        Ap.set_bezel_color(b, PRIMARY.color())
+    } else {
+        // Flat until the pointer is on it.
+        Ap.set_bezel(b, 13)
+        Ap.set_border_on_hover(b, true)
+    }
+    let text = if primary { color(WHITE, 1.0) } else { FOREGROUND.color() }
+    let quiet = if primary { color(WHITE, 0.75) } else { MUTED.color() }
+    if !title.is_empty() {
+        let whole = rich(title, 13.0, MEDIUM, text)
+        if !key.is_empty() { Fd.append_rich(whole, rich("  $key", 12.0, REGULAR, quiet)) }
+        Ap.set_rich_title(b, whole)
+    }
+    Ap.set_image(b, .Some(icon(svg, 16.0)))
+    Ap.set_image_position(b, if title.is_empty() { 1 } else { 2 })
+    Ap.set_image_hugs(b, true)
+    Ap.set_tint(b, text)
+    b
+}
+
+/// Styled text to put into a title.
+pub fn rich(text: str, size: f64, weight: f64, color: Obj) -> Obj needs { Rt, Ap, Fd } {
+    let made = Fd.init_rich(Rt.alloc(Fd.rich_class()), ns(text), text_style(font(size, weight), .Some(color)))
+    Fd.autorelease(made)
+}
+
+const TOOLBAR_HEIGHT: f64 = 42.0
+const TOOL_HEIGHT: f64 = 30.0
+const TOOL_GAP: f64 = 4.0
+
+/// The toolbar of the selection in `window`, not yet shown, over `canvas`.
+pub fn make_toolbar(delegate: Obj, window: Obj, canvas: Obj) -> Toolbar needs { Ui } {
+    let mosaic = tool(delegate, ICON_MOSAIC, "打码", "M", TOOL_MOSAIC, false)
+    Ap.set_button_type(mosaic, 1)
+    let cancel = tool(delegate, ICON_CLOSE, "", "", TOOL_CANCEL, false)
+    Ap.set_name(cancel, ns("取消"))
+    Ap.set_tip(cancel, ns("取消"))
+    let tools = [
+        mosaic,
+        tool(delegate, ICON_PIN, "贴图", "T", TOOL_PIN, false),
+        tool(delegate, ICON_SAVE, "保存", "⌘S", TOOL_SAVE, false),
+        tool(delegate, ICON_COPY, "复制", "↵", TOOL_COPY, true),
+        cancel,
+    ]
+    let holder = Ap.init_view(Rt.alloc(Ap.view_class()), objc.CgRect.new(0.0, 0.0, 10.0, 10.0))
+    let glass = Ap.init_view(Rt.alloc(Ap.effect_class()), objc.CgRect.new(0.0, 0.0, 10.0, 10.0))
+    let tint = Ap.init_view(Rt.alloc(Ap.view_class()), objc.CgRect.new(0.0, 0.0, 10.0, 10.0))
+    let x = 6.0
+    for t in tools {
+        Ap.fit(t)
+        let w = if Ap.tag(t) == TOOL_CANCEL { TOOL_HEIGHT } else { Ap.frame(t).size.width + 6.0 }
+        Ap.set_frame(t, objc.CgRect.new(x, (TOOLBAR_HEIGHT - TOOL_HEIGHT) / 2.0, w, TOOL_HEIGHT))
+        Ap.add(tint, t)
+        x += w + TOOL_GAP
+    }
+    let size = pix.Size.new(x - TOOL_GAP + 6.0, TOOLBAR_HEIGHT)
+    let whole = objc.CgRect.new(0.0, 0.0, size.width, size.height)
+    for v in [holder, glass, tint] {
+        Ap.set_layered(v, true)
+        Ap.set_frame(v, whole)
+    }
+    Ap.set_blending(glass, 1)
+    Ap.set_material(glass, 6)
+    Ap.set_state(glass, 1)
+    let dark = is_dark(Ap.current_appearance(window))
+    let in_dark = t_color(TOOLBAR_TINT, dark)
+    Ca.set_background(Ap.layer(tint), Ap.cg_color(in_dark))
+    for v in [glass, tint] {
+        Ca.set_radius(Ap.layer(v), 11.0)
+        Ca.set_clips(Ap.layer(v), true)
+    }
+    Ca.set_border(Ap.layer(tint), 1.0)
+    Ca.set_border_color(Ap.layer(tint), Ap.cg_color(t_color(BORDER, dark)))
+    let shadow = Ap.layer(holder)
+    Ca.set_shadow_opacity(shadow, 0.22)
+    Ca.set_shadow_radius(shadow, 10.0)
+    Ca.set_shadow_offset(shadow, objc.CgSize { width: 0.0, height: 4.0 })
+    Ap.add(holder, glass)
+    Ap.add(holder, tint)
+    Rt.release(glass)
+    Rt.release(tint)
+    Ap.set_hidden(holder, true)
+    Ap.add(Ap.content(window), holder)
+    Rt.release(holder)
+    Toolbar { view: holder, size, mosaic }
+}
+
+/// The color of a tone, for what does not follow the appearance by itself.
+pub fn t_color(t: Tone, dark: bool) -> Obj needs { Ap } {
+    if dark { color(t.dark, t.dark_alpha) } else { color(t.light, t.light_alpha) }
+}
+
+/// A line of a menu. With an empty title it is a separator.
+pub fn add_choice(menu: Obj, delegate: Obj, title: str, key: str, tag: i64, on: bool) needs { Ui } {
+    if title.is_empty() {
+        Ap.add_item(menu, Ap.separator(Ap.item_class()))
+        return
+    }
+    let item = Ap.init_item(Rt.alloc(Ap.item_class()), ns(title), Rt.sel(c"pixUsed:"), ns(key))
+    Ap.set_target(item, delegate)
+    Ap.set_tag(item, tag)
+    if on { Ap.set_state(item, 1) }
+    Ap.add_item(menu, item)
+    Rt.release(item)
+}

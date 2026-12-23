@@ -1,0 +1,111 @@
+/// Pictures pinned above everything else.
+namespace app
+
+pub struct Pin {
+    window: Obj
+    view: Obj
+    /// The pixels, as `order` lays them out. The window shows these very bytes.
+    data: Obj
+    order: u32
+    width: u32
+    height: u32
+    scale: f64
+    shown: pix.PinView
+}
+
+const FLOATING: i64 = 3
+/// On every space, also beside full-screen apps.
+const PIN_BEHAVIOR: u64 = 1 | (1 << 8)
+const RESIZABLE: u64 = 8
+const PIN_BORDER: u32 = 0x80808C
+
+/// Pins `picture` where it was captured, at `frame` in AppKit's coordinates.
+pub fn Pin.open(move picture: pix.Picture, frame: objc.CgRect, scale: f64, shadow: bool, classes: Classes) -> Pin needs { Ui } {
+    let width = picture.width()
+    let height = picture.height()
+    let opaque = picture.opaque
+    // Blue first is what the screen takes without converting.
+    if opaque { let _ = pix.swap_red_blue(mut picture.raw.pixels) }
+    let order = if opaque { BLUE_FIRST_OPAQUE } else { RED_FIRST_CLEAR }
+    let data = Cg.data(.None, picture.raw.pixels, picture.raw.pixels.len().to_i64())
+    let image = image_from(data, width, height, order)
+
+    let base = pix.Size.new(frame.size.width.max(pix.MIN_SIDE), frame.size.height.max(pix.MIN_SIDE))
+    let place = objc.CgRect.new(frame.origin.x, frame.origin.y + frame.size.height - base.height, base.width, base.height)
+    let window = Ap.init_window(Rt.alloc(classes.panel), place, BARE_PANEL | RESIZABLE, 2, false)
+    Ap.set_released_when_closed(window, false)
+    Ap.set_level(window, FLOATING)
+    Ap.set_behavior(window, PIN_BEHAVIOR)
+    Ap.set_animation(window, 2)
+    Ap.set_hides(window, false)
+    Ap.set_opaque(window, false)
+    Ap.set_background(window, Ap.clear(Ap.color_class()))
+    Ap.set_shadow(window, shadow)
+    let extent = objc.CgSize { width: base.width, height: base.height }
+    Ap.set_ratio(window, extent)
+    Ap.set_least(window, objc.CgSize { width: pix.MIN_SIDE, height: pix.MIN_SIDE })
+    let view = new_canvas(classes, pix.Rect.new(0.0, 0.0, base.width, base.height))
+    let _ = Rt.set_ivar(view, c"_drags", 1)
+    Ap.set_name(view, ns("贴图"))
+    let layer = Ap.layer(view)
+    Ca.set_contents(layer, .Some(image))
+    Cg.release(image)
+    // A window cut out keeps its own rounded edge; a square frame would cut across it.
+    if opaque {
+        Ca.set_border(layer, 1.0)
+        Ca.set_border_color(layer, paint(PIN_BORDER, 0.25))
+    }
+    Ap.set_content(window, view)
+    Rt.release(view)
+    Ap.show_with_keys(window, .None)
+    let _ = Ap.focus(window, .Some(view))
+    Pin { window, view, data, order, width, height, scale, shown: pix.PinView.new(base) }
+}
+
+pub fn Pin.close(move p: Pin) needs { Ui } {
+    Ap.hide(p.window, .None)
+    Ap.close(p.window)
+    Rt.release(p.window)
+    Cg.release(p.data)
+}
+
+/// The picture again, to copy or save it.
+pub fn Pin.picture(p: Pin) -> pix.Picture needs { Cg } {
+    let pixels: Vec<u8> = Vec.filled(p.width.to_u64() * p.height.to_u64() * 4, 0)
+    Cg.data_bytes(p.data, ByteRange { start: 0, length: pixels.len().to_i64() }, mut pixels)
+    let opaque = p.order == BLUE_FIRST_OPAQUE
+    if opaque { let _ = pix.swap_red_blue(mut pixels) }
+    pix.Picture.of(p.width, p.height, move pixels, opaque)
+}
+
+/// Shows the pin's size and opacity, around the center it has now.
+pub fn Pin.fit(p: Pin) needs { Ap, Ca, Fd } {
+    let now = rect_of(Ap.frame(p.window))
+    let next = p.shown.frame_around(now.center())
+    Ca.set_magnification(Ap.layer(p.view), ns(if p.shown.is_sharp() { "nearest" } else { "linear" }))
+    if next != now { Ap.set_window_frame(p.window, cg_rect(next), true) }
+    Ap.set_alpha(p.window, p.shown.opacity)
+}
+
+pub fn Pin.hover(p: Pin, on: bool) needs { Ap, Ca } {
+    if p.order != BLUE_FIRST_OPAQUE { return }
+    Ca.set_border_color(Ap.layer(p.view), if on { paint(ACCENT, 0.85) } else { paint(PIN_BORDER, 0.25) })
+}
+
+/// The context menu; what is chosen comes as [[Event.Used]].
+pub fn Pin.menu(p: Pin, at: pix.Point, delegate: Obj) needs { Ui } {
+    let menu = Rt.new(Ap.menu_class())
+    let is_at = p.shown.opacity
+    add_choice(menu, delegate, "复制图片", "c", PIN_COPY, false)
+    add_choice(menu, delegate, "保存图片…", "s", PIN_SAVE, false)
+    add_choice(menu, delegate, "", "", 0, false)
+    add_choice(menu, delegate, "实际大小", "", PIN_ACTUAL, false)
+    add_choice(menu, delegate, "不透明度 100%", "", PIN_OPAQUE, (is_at - 1.0).abs() < 0.005)
+    add_choice(menu, delegate, "不透明度 75%", "", PIN_THREE_QUARTERS, (is_at - 0.75).abs() < 0.005)
+    add_choice(menu, delegate, "不透明度 50%", "", PIN_HALF, (is_at - 0.5).abs() < 0.005)
+    add_choice(menu, delegate, "", "", 0, false)
+    add_choice(menu, delegate, "关闭贴图", "w", PIN_CLOSE, false)
+    add_choice(menu, delegate, "关闭全部贴图", "", MENU_CLOSE_PINS, false)
+    let _ = Ap.pop_up(menu, .None, objc.CgPoint { x: at.x, y: at.y }, p.view)
+    Rt.release(menu)
+}

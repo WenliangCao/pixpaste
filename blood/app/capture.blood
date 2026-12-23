@@ -11,6 +11,8 @@ pub struct Frozen {
     /// A `CGImage` this owns.
     image: Obj
     pixels: Vec<u8>
+    /// Built along with reading the pixels, if regions are to be found.
+    edges: Option<pix.EdgeIndex>
 }
 
 pub fn Frozen.view(f: Frozen) -> pix.Pixels {
@@ -128,9 +130,17 @@ priv struct Reading {
     image: Obj
     width: u64
     height: u64
+    /// The scale to build the edge index for, or zero for none.
+    scale: f64 = 0.0
     pixels: Vec<u8> = []
+    edges: Option<pix.EdgeIndex> = .None
     displays: Vec<pix.Rect> = []
     windows: Vec<pix.WindowInfo> = []
+}
+
+priv fn Reading.index(r: Reading) -> pix.EdgeIndex {
+    let source = pix.Pixels { data: r.pixels, width: r.width.to_u32(), height: r.height.to_u32(), stride: r.width * 4 }
+    pix.EdgeIndex.build(source, r.scale)
 }
 
 pub shareable extern service Readers {
@@ -148,6 +158,7 @@ pub fn read(box: u64) {
             job.windows = list_windows(job.displays, Rt.pid())
         } else {
             job.pixels = pixels_of(job.image, job.width, job.height)
+            if job.scale > 0.0 { job.edges = .Some(job.index()) }
         }
         std.hot.box_put(box, move job)
         Rt.pool_pop(pool)
@@ -161,6 +172,9 @@ pub const BLUE_FIRST: u32 = 2 | (2 << 12)
 const RED_FIRST: u32 = 1
 /// `kCGImageAlphaNoneSkipFirst` in little-endian words.
 pub const BLUE_FIRST_OPAQUE: u32 = 6 | (2 << 12)
+/// `kCGImageAlphaNoneSkipLast` and `kCGImageAlphaLast`.
+pub const RED_FIRST_OPAQUE: u32 = 5
+pub const RED_FIRST_CLEAR: u32 = 3
 const BLEND_COPY: i32 = 17
 
 pub fn srgb() -> Obj needs { Cg, Fd } { Cg.color_space(ns("kCGColorSpaceSRGB")) }
@@ -182,8 +196,8 @@ priv fn draw_pixels(image: Obj, width: u64, height: u64, order: u32) -> Vec<u8> 
     pixels
 }
 
-/// Freezes every display at once.
-pub fn freeze() -> Freeze needs { Screen, Readers } fails { CaptureError } {
+/// Freezes every display at once. With `regions`, their edges are indexed too.
+pub fn freeze(regions: bool) -> Freeze needs { Screen, Readers } fails { CaptureError } {
     let displays = active_displays()?
     let done = Gcd.semaphore(0)
     let boxes: Vec<u64> = []
@@ -209,7 +223,8 @@ pub fn freeze() -> Freeze needs { Screen, Readers } fails { CaptureError } {
         displays[i].pixel_height = height.to_u32()
         displays[i].scale = (width.to_f64() / displays[i].bounds.width).max(1.0)
         bounds.push(displays[i].bounds)
-        jobs.push(std.hot.box_new_shared(Reading { done: read, image, width, height }))
+        let scale = if regions { displays[i].scale } else { 0.0 }
+        jobs.push(std.hot.box_new_shared(Reading { done: read, image, width, height, scale }))
     }
     jobs.push(std.hot.box_new_shared(Reading { done: read, image: Obj.at(0), width: 0, height: 0, displays: move bounds }))
     for job in jobs { Gcd.run(quick_queue(), job, Readers.read()) }
@@ -219,7 +234,7 @@ pub fn freeze() -> Freeze needs { Screen, Readers } fails { CaptureError } {
     let next: u64 = 0
     for display in move displays {
         let job = std.hot.box_into_inner<Reading>(jobs[next])
-        frozen.push(Frozen { display: move display, image: job.image, pixels: move job.pixels })
+        frozen.push(Frozen { display: move display, image: job.image, pixels: move job.pixels, edges: move job.edges })
         next += 1
     }
     let last = std.hot.box_into_inner<Reading>(jobs[next])

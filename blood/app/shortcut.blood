@@ -1,0 +1,152 @@
+/// Shortcuts, written as NSH does: `f1`, `alt+a`, `cmd+shift+a`.
+namespace app
+
+@derive(Copy, Eq)
+pub struct Shortcut { code: u16, held: Held }
+
+/// Keys by their place on an ANSI keyboard.
+const KEYS: [(str, u16); 80] = [
+    ("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7), ("c", 8), ("v", 9),
+    ("b", 11), ("q", 12), ("w", 13), ("e", 14), ("r", 15), ("y", 16), ("t", 17), ("o", 31), ("u", 32),
+    ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40), ("n", 45), ("m", 46), ("space", 49), ("tab", 48),
+    ("enter", 36), ("backspace", 51), ("delete", 117), ("home", 115), ("end", 119), ("pageup", 116),
+    ("pagedown", 121), ("arrowleft", 123), ("arrowright", 124), ("arrowdown", 125), ("arrowup", 126), ("1", 18),
+    ("2", 19), ("3", 20), ("4", 21), ("5", 23), ("6", 22), ("7", 26), ("8", 28), ("9", 25), ("0", 29),
+    ("=", 24), ("-", 27), ("]", 30), ("[", 33), ("'", 39), (";", 41), ("\\", 42), (",", 43), ("/", 44),
+    (".", 47), ("`", 50), ("f1", 122), ("f2", 120), ("f3", 99), ("f4", 118), ("f5", 96), ("f6", 97), ("f7", 98),
+    ("f8", 100), ("f9", 101), ("f10", 109), ("f11", 103), ("f12", 111), ("f13", 105), ("f14", 107),
+    ("f15", 113), ("f16", 106), ("f17", 64), ("f18", 79), ("f19", 80), ("f20", 90),
+]
+
+/// How the keys that do not type a character are shown.
+const SIGNS: [(str, str); 13] = [
+    ("space", "Space"),
+    ("tab", "⇥"),
+    ("enter", "↩"),
+    ("backspace", "⌫"),
+    ("delete", "⌦"),
+    ("home", "↖"),
+    ("end", "↘"),
+    ("pageup", "⇞"),
+    ("pagedown", "⇟"),
+    ("arrowleft", "←"),
+    ("arrowright", "→"),
+    ("arrowdown", "↓"),
+    ("arrowup", "↑"),
+]
+
+pub fn Shortcut.parse(text: str) -> Option<Shortcut> {
+    let held = Held {}
+    let rest = text.clone()
+    loop {
+        let at = rest.find("+") ?? 0
+        if at == 0 { break }
+        match rest[..at] {
+            "shift" => { held.shift = true }
+            "ctrl" => { held.control = true }
+            "alt" => { held.option = true }
+            "cmd" => { held.command = true }
+            _ => { return .None }
+        }
+        rest = rest[at + 1..].clone()
+    }
+    for key in KEYS { if key.0 == rest { return .Some(Shortcut { code: key.1, held }) } }
+    .None
+}
+
+priv fn key_name(code: u16) -> Option<str> {
+    for key in KEYS { if key.1 == code { return .Some(key.0.clone()) } }
+    .None
+}
+
+/// Whether the shortcut may work everywhere: only a function key stands alone.
+priv fn Shortcut.is_global(s: Shortcut, name: str) -> bool {
+    let function = name.len() > 1 && name.byte(0) == 'f'
+    function || s.held.control || s.held.option || s.held.command
+}
+
+pub enum Recorded {
+    /// Another key is a shortcut, this one is not.
+    NoKey
+    /// It lacks ⌃, ⌥ or ⌘.
+    Bare
+    Taken(str)
+}
+
+/// What the pressed keys are written as.
+pub fn Shortcut.record(s: Shortcut) -> Recorded {
+    let .Some(name) = key_name(s.code) else { return .NoKey }
+    if !s.is_global(name) { return .Bare }
+    let text = ""
+    if s.held.control { text.push("ctrl+") }
+    if s.held.option { text.push("alt+") }
+    if s.held.shift { text.push("shift+") }
+    if s.held.command { text.push("cmd+") }
+    text.push(name)
+    .Taken(text)
+}
+
+/// `⌃⌥⇧⌘` for the modifiers held.
+pub fn Held.signs(h: Held) -> str {
+    let text = ""
+    if h.control { text.push("⌃") }
+    if h.option { text.push("⌥") }
+    if h.shift { text.push("⇧") }
+    if h.command { text.push("⌘") }
+    text
+}
+
+/// How the shortcut is shown, as `⇧⌘A`.
+pub fn shortcut_label(text: str) -> str {
+    let .Some(s) = Shortcut.parse(text) else { return text.clone() }
+    let label = s.held.signs()
+    let name = key_name(s.code) ?? ""
+    for sign in SIGNS {
+        if sign.0 == name {
+            label.push(sign.1)
+            return label
+        }
+    }
+    label.push(name.upper())
+    label
+}
+
+/// `shiftKey`, `controlKey`, `optionKey` and `cmdKey` as Carbon has them.
+pub fn Held.carbon(h: Held) -> u32 {
+    let bits: u32 = 0
+    if h.command { bits |= 0x100 }
+    if h.shift { bits |= 0x200 }
+    if h.option { bits |= 0x800 }
+    if h.control { bits |= 0x1000 }
+    bits
+}
+
+/// `kEventClassKeyboard` and `kEventHotKeyPressed`.
+const HOTKEY_PRESSED: KeySpec = KeySpec { class: 0x6B657962, kind: 5 }
+
+/// Calls [[hotkey_pressed]] for every shortcut taken with [[register_shortcut]].
+pub fn listen_for_shortcuts() needs { Keys, Calls } {
+    let _ = Keys.listen(Keys.target(), Calls.hotkey(), 1, HOTKEY_PRESSED, 0, .None)
+}
+
+/// Takes a shortcut everywhere, if no other app has it.
+pub fn register_shortcut(text: str) -> Option<Obj> needs { Keys } {
+    let s = Shortcut.parse(text)?
+    let key: Option<Obj> = .None
+    let id = HotKeyId { signature: 0x50495850, id: 1 }
+    if Keys.take(s.code.to_u32(), s.held.carbon(), id, Keys.target(), 0, mut key) != 0 { return .None }
+    key
+}
+
+test "shortcuts are read, shown and recorded" {
+    let s = Shortcut.parse("cmd+shift+a") ?? Shortcut { code: 99, held: Held {} }
+    assert s.code == 0 && s.held == Held { shift: true, command: true }
+    assert shortcut_label("cmd+shift+a") == "⇧⌘A"
+    assert shortcut_label("f1") == "F1"
+    assert shortcut_label("alt+arrowup") == "⌥↑"
+    assert Shortcut.parse("hyper+a") is .None
+    assert Shortcut { code: 0, held: Held {} }.record() is .Bare
+    assert Shortcut { code: 122, held: Held {} }.record() is .Taken("f1")
+    assert Shortcut { code: 24, held: Held { option: true } }.record() is .Taken("alt+=")
+    assert Shortcut { code: 55, held: Held { command: true } }.record() is .NoKey
+}

@@ -1,0 +1,113 @@
+/// Where pictures go: the clipboard and files.
+namespace app
+
+/// A picture that waits for the user to choose where to save it.
+pub struct Saving { panel: Obj, picture: pix.Picture, scale: f64 }
+
+pub fn copy_picture(p: pix.Picture, scale: f64) needs { Ui } fails { pix.PictureError } {
+    let png = p.encode(.Png, scale, 100)?
+    let item = Rt.new(Ap.pasteboard_item_class())
+    let _ = Ap.set_data(item, Fd.data(Fd.data_class(), png, png.len()), ns("public.png"))
+    let kept = put_on_clipboard(item)
+    Rt.release(item)
+    if !kept { fail pix.PictureError { reason: "剪贴板不接受图片" } }
+}
+
+pub fn copy_text(text: str) -> bool needs { Ui } {
+    let item = Rt.new(Ap.pasteboard_item_class())
+    let _ = Ap.set_string(item, ns(text), ns("public.utf8-plain-text"))
+    let kept = put_on_clipboard(item)
+    Rt.release(item)
+    kept
+}
+
+priv fn put_on_clipboard(item: Obj) -> bool needs { Ap, Fd } {
+    let board = Ap.pasteboard(Ap.pasteboard_class())
+    let _ = Ap.clear_pasteboard(board)
+    let items = Fd.array(Fd.array_class())
+    Fd.add(items, item)
+    Ap.write(board, items)
+}
+
+pub fn home() -> str needs { std.sys.Env } { std.os.env("HOME") ?? "/" }
+
+/// Where captures are saved until the user picks a folder.
+pub fn save_folder(c: pix.Config) -> str needs { std.sys.Env } {
+    if c.save_directory is .Some(chosen) && !chosen.is_empty() { return chosen.clone() }
+    std.path.join(home(), "Desktop")
+}
+
+/// The local time as file names have it.
+pub fn time_stamp() -> str needs { Rt, Fd } {
+    let f = Rt.new(Fd.formatter_class())
+    Fd.set_date_format(f, ns("yyyy-MM-dd_HH-mm-ss"))
+    let text = text_of(.Some(Fd.date_text(f, Fd.now(Fd.date_class()))))
+    Rt.release(f)
+    text
+}
+
+pub fn write_picture(p: pix.Picture, path: str, format: pix.Format, scale: f64, quality: u32) needs { std.sys.Fs } fails { pix.PictureError } {
+    let bytes = p.encode(format, scale, quality)?
+    try { std.sys.Fs.write(path, bytes)? } catch {
+        std.sys.IoError { .. } => fail pix.PictureError { reason: "无法写入 $path" }
+    }
+}
+
+/// The format a file name asks for.
+pub fn format_of(path: str) -> Option<pix.Format> {
+    let name = path.lower()
+    if name.ends_with(".png") {
+        .Some(.Png)
+    } else if name.ends_with(".jpg") || name.ends_with(".jpeg") {
+        .Some(.Jpeg)
+    } else if name.ends_with(".tif") || name.ends_with(".tiff") {
+        .Some(.Tiff)
+    } else {
+        .None
+    }
+}
+
+/// Asks where to save; [[Event.Chosen]] has the answer.
+pub fn ask_where(name: str, folder: str, format: pix.Format) -> Obj needs { Ui } {
+    let panel = Rt.retain(Ap.save_panel(Ap.save_panel_class()))
+    Ap.set_title(panel, ns("保存截图"))
+    Ap.set_can_create(panel, true)
+    Ap.set_file_name(panel, ns(name))
+    Ap.set_directory(panel, Fd.file_url(Fd.url_class(), ns(folder), true))
+    let types = Fd.array(Fd.array_class())
+    for f in [pix.Format.Png, pix.Format.Jpeg, pix.Format.Tiff] {
+        Fd.add(types, Ap.type_of(Ap.type_class(), ns(f.extension())))
+    }
+    Ap.set_types(panel, types)
+    // Before macOS 15 the name's extension is the only way to pick a format.
+    if Rt.responds(panel, Rt.sel(c"setShowsContentTypes:")) {
+        Ap.set_shows_types(panel, true)
+        Ap.set_type(panel, Ap.type_of(Ap.type_class(), ns(format.extension())))
+    }
+    begin_panel(panel)
+    panel
+}
+
+pub fn ask_folder(now: str) -> Obj needs { Ui } {
+    let panel = Rt.retain(Ap.open_panel(Ap.open_panel_class()))
+    Ap.set_title(panel, ns("选择默认截图保存位置"))
+    Ap.set_prompt(panel, ns("选择"))
+    Ap.set_folders(panel, true)
+    Ap.set_files(panel, false)
+    Ap.set_can_create(panel, true)
+    Ap.set_directory(panel, Fd.file_url(Fd.url_class(), ns(now), true))
+    begin_panel(panel)
+    panel
+}
+
+priv fn begin_panel(panel: Obj) needs { Ui } {
+    // A menu bar app is not in front: the panel would open behind the other apps.
+    Ap.activate(the_app(), true)
+    let block = Ap.panel_block() { answer => post(.Chosen { panel, ok: answer == 1 }) }
+    Ap.begin(panel, block)
+    objc.once_block_release(move block)
+}
+
+pub fn chosen_path(panel: Obj) -> str needs { Ap, Fd } {
+    if Ap.url(panel) is .Some(url) { text_of(Fd.path(url)) } else { "" }
+}

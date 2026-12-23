@@ -1,0 +1,127 @@
+/// Colors, fonts and icons: the tokens of `src/ui/tokens.rs`.
+namespace app
+
+/// A color that is another one in the dark.
+@derive(Copy)
+pub struct Tone { light: u32, dark: u32, light_alpha: f64 = 1.0, dark_alpha: f64 = 1.0 }
+
+pub const CANVAS: Tone = Tone { light: 0xF5F5F7, dark: 0x1C1C1E }
+pub const SURFACE: Tone = Tone { light: 0xFFFFFF, dark: 0x262629 }
+pub const TOOLBAR_TINT: Tone = Tone { light: 0xFFFFFF, dark: 0x222226, light_alpha: 0.88, dark_alpha: 0.86 }
+pub const FOREGROUND: Tone = Tone { light: 0x1D1D1F, dark: 0xF5F5F7 }
+pub const MUTED: Tone = Tone { light: 0x6E6E73, dark: 0x98989D }
+pub const PRIMARY: Tone = Tone { light: 0x007AFF, dark: 0x0A84FF }
+pub const SECONDARY: Tone = Tone { light: 0xE8E8ED, dark: 0x34343A }
+pub const BORDER: Tone = Tone { light: 0xD8D8DF, dark: 0x3A3A40 }
+pub const DESTRUCTIVE: Tone = Tone { light: 0xD70015, dark: 0xFF453A }
+pub const SUCCESS: Tone = Tone { light: 0x1E8E3E, dark: 0x30D158 }
+pub const SUCCESS_TINT: Tone = Tone { light: 0x1E8E3E, dark: 0x30D158, light_alpha: 0.12, dark_alpha: 0.16 }
+pub const WARNING: Tone = Tone { light: 0xB26A00, dark: 0xFFD60A }
+pub const WARNING_TINT: Tone = Tone { light: 0xB26A00, dark: 0xFFD60A, light_alpha: 0.13, dark_alpha: 0.15 }
+pub const ACCENT_TINT: Tone = Tone { light: 0x007AFF, dark: 0x0A84FF, light_alpha: 0.12, dark_alpha: 0.18 }
+
+// Over captured pictures, which do not follow the appearance.
+pub const ACCENT: u32 = 0x0A84FF
+pub const WHITE: u32 = 0xFFFFFF
+pub const HUD: u32 = 0x17171C
+pub const HUD_TEXT: u32 = 0xF5F5FA
+pub const HUD_MUTED: u32 = 0xA6A6B3
+pub const VOID: u32 = 0x1F1F24
+
+pub const REGULAR: f64 = 0.0
+pub const MEDIUM: f64 = 0.23
+pub const SEMIBOLD: f64 = 0.3
+
+/// How long what appears takes to rise into place, in seconds.
+const RISE: f64 = 0.22
+
+priv fn part(rgb: u32, shift: u32) -> f64 { ((rgb >> shift) & 255).to_f64() / 255.0 }
+
+pub fn color(rgb: u32, alpha: f64) -> Obj needs { Ap } {
+    Ap.color(Ap.color_class(), part(rgb, 16), part(rgb, 8), part(rgb, 0), alpha)
+}
+
+/// The same for Core Animation.
+pub fn paint(rgb: u32, alpha: f64) -> Obj needs { Ap } { Ap.cg_color(color(rgb, alpha)) }
+
+pub fn is_dark(appearance: Obj) -> bool needs { Ap, Fd } {
+    let names = pair(ns("NSAppearanceNameAqua"), ns("NSAppearanceNameDarkAqua"))
+    if Ap.best_match(appearance, names) is .Some(name) {
+        Fd.same_string(name, ns("NSAppearanceNameDarkAqua"))
+    } else {
+        false
+    }
+}
+
+priv fn pair(a: Obj, b: Obj) -> Obj needs { Fd } {
+    let list = Fd.array(Fd.array_class())
+    Fd.add(list, a)
+    Fd.add(list, b)
+    list
+}
+
+priv fn tone_in(t: Tone, appearance: Obj) -> Obj needs { Ap, Fd } {
+    if is_dark(appearance) { color(t.dark, t.dark_alpha) } else { color(t.light, t.light_alpha) }
+}
+
+/// A color that follows the appearance of the view it is used in.
+pub fn Tone.color(t: Tone) -> Obj needs { Ui } {
+    let block = Ap.color_block() { appearance => tone_in(t, appearance) }
+    let made = Ap.dynamic_color(Ap.color_class(), .None, block)
+    objc.block_release(move block)
+    made
+}
+
+pub fn font(size: f64, weight: f64) -> Obj needs { Ap } { Ap.font(Ap.font_class(), size, weight) }
+
+pub fn digits(size: f64, weight: f64) -> Obj needs { Ap } { Ap.digit_font(Ap.font_class(), size, weight) }
+
+/// What `NSFontAttributeName` and `NSForegroundColorAttributeName` are for.
+pub fn text_style(font: Obj, color: Option<Obj>) -> Obj needs { Fd } {
+    let style = Fd.dictionary(Fd.dictionary_class())
+    Fd.put(style, font, ns("NSFont"))
+    if color is .Some(c) { Fd.put(style, c, ns("NSColor")) }
+    style
+}
+
+/// An icon that takes the color of the text beside it.
+pub fn icon(svg: str, side: f64) -> Obj needs { Rt, Ap, Fd } {
+    let data = Fd.data(Fd.data_class(), std.bytes.of_str(svg), svg.len())
+    let image = Ap.init_image(Rt.alloc(Ap.image_class()), data)
+    Ap.set_image_size(image, objc.CgSize { width: side, height: side })
+    Ap.set_template(image, true)
+    Fd.autorelease(image)
+}
+
+/// Lets a view appear from just below its place, unless the user wants less motion.
+pub fn rise(view: Obj, down: f64) needs { Ap, Ca, Fd } {
+    if Ap.reduces_motion(Ap.workspace(Ap.workspace_class())) { return }
+    let layer = Ap.layer(view)
+    let steps: [(str, f64, f64); 2] = [("opacity", 0.0, 1.0), ("transform.translation.y", down, 0.0)]
+    for step in steps {
+        let (key, from, to) = step
+        let a = Ca.animation(Ca.animation_class(), ns(key))
+        Ca.set_from(a, Fd.number(Fd.number_class(), from))
+        Ca.set_to(a, Fd.number(Fd.number_class(), to))
+        Ca.set_duration(a, RISE)
+        Ca.set_timing(a, Ca.timing(Ca.timing_class(), ns("easeOut")))
+        Ca.animate(layer, a, ns(key))
+    }
+}
+
+/// Core Graphics' picture of `pixels`, a copy; `order` says how a pixel is laid out.
+pub fn cg_image(pixels: [u8], width: u32, height: u32, order: u32) -> Obj needs { Cg, Fd } {
+    let data = Cg.data(.None, pixels, pixels.len().to_i64())
+    let image = image_from(data, width, height, order)
+    Cg.release(data)
+    image
+}
+
+pub fn image_from(data: Obj, width: u32, height: u32, order: u32) -> Obj needs { Cg, Fd } {
+    let provider = Cg.provider(data)
+    let space = srgb()
+    let image = Cg.image(width.to_u64(), height.to_u64(), 8, 32, width.to_u64() * 4, space, order, provider, .None, false, 0)
+    Cg.release(space)
+    Cg.release(provider)
+    image
+}

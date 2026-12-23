@@ -22,6 +22,10 @@ pub struct KeySpec { class: u32, kind: u32 }
 @repr(C)
 pub struct HotKeyId { signature: u32, id: u32 }
 
+@derive(Copy)
+@repr(C)
+pub struct ByteRange { start: i64, length: i64 }
+
 /// Classes made at run time, and plain C.
 pub shareable extern service Rt {
     fn new_class(parent: objc.ObjcClass, name: std.ffi.CStr, extra: u64) -> objc.ObjcClass = "objc_allocateClassPair"
@@ -42,8 +46,7 @@ pub shareable extern service Rt {
     @objc_class("NSObject") fn object_class() -> objc.ObjcClass
     fn exit(code: i32) = "exit"
     fn pid() -> i32 = "getpid"
-    /// The address of the first element.
-    fn address_of(@ptr data: [u8]) -> u64 = "pix_same_address"
+    fn random() -> u32 = "arc4random"
 }
 
 /// Queues and semaphores.
@@ -77,6 +80,7 @@ pub shareable extern service Cg {
     fn blend(context: Obj, mode: i32) = "CGContextSetBlendMode"
     fn draw(context: Obj, move r: objc.CgRect, image: Obj) = "CGContextDrawImage"
     fn data(allocator: Option<Obj>, @ptr bytes: [u8], length: i64) -> Obj = "CFDataCreate"
+    fn data_bytes(data: Obj, move range: ByteRange, @ptr mut out: [u8]) = "CFDataGetBytes"
     fn provider(data: Obj) -> Obj = "CGDataProviderCreateWithCFData"
     fn image(width: u64, height: u64, bits: u64, pixel_bits: u64, stride: u64, space: Obj, info: u32, provider: Obj, decode: Option<Obj>, smooth: bool, intent: i32) -> Obj = "CGImageCreate"
     fn window_list(options: u32, relative: u32) -> Option<Obj> = "CGWindowListCopyWindowInfo"
@@ -87,9 +91,9 @@ pub shareable extern service Cg {
     fn path_rect(path: Obj, transform: Option<Obj>, move r: objc.CgRect) = "CGPathAddRect"
     fn trusted() -> bool = "AXIsProcessTrusted"
     fn ask_trust(options: Obj) -> bool = "AXIsProcessTrustedWithOptions"
-    fn ax_system() -> Obj = "AXUIElementCreateSystemWide"
+    fn ax_app(pid: i32) -> Obj = "AXUIElementCreateApplication"
     fn ax_timeout(e: Obj, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
-    fn ax_at(system: Obj, x: f32, y: f32, mut found: Option<Obj>) -> i32 = "AXUIElementCopyElementAtPosition"
+    fn ax_at(app: Obj, x: f32, y: f32, mut found: Option<Obj>) -> i32 = "AXUIElementCopyElementAtPosition"
     fn ax_attribute(e: Obj, name: Obj, mut value: Option<Obj>) -> i32 = "AXUIElementCopyAttributeValue"
     fn ax_point(value: Obj, kind: u32, mut p: objc.CgPoint) -> bool = "AXValueGetValue"
     fn ax_size(value: Obj, kind: u32, mut s: objc.CgSize) -> bool = "AXValueGetValue"
@@ -117,7 +121,11 @@ pub shareable extern service Fd {
     @objc("doubleValue") fn double(o: Obj) -> f64
     @objc_class("NSMutableDictionary") fn dictionary_class() -> objc.ObjcClass
     @objc("setObject:forKey:") fn put(o: Obj, value: Obj, key: Obj)
+    @objc("dictionary") fn dictionary(c: objc.ObjcClass) -> Obj
     @objc_class("NSMutableArray") fn array_class() -> objc.ObjcClass
+    @objc("array") fn array(c: objc.ObjcClass) -> Obj
+    @objc("autorelease") fn autorelease(o: Obj) -> Obj
+    @objc("autorelease") fn release_later(o: Obj)
     @objc("addObject:") fn add(o: Obj, value: Obj)
     @objc_class("NSNumber") fn number_class() -> objc.ObjcClass
     @objc("numberWithDouble:") fn number(c: objc.ObjcClass, v: f64) -> Obj
@@ -128,6 +136,8 @@ pub shareable extern service Fd {
     @objc("URLWithString:") fn url(c: objc.ObjcClass, s: Obj) -> Obj
     @objc("fileURLWithPath:isDirectory:") fn file_url(c: objc.ObjcClass, s: Obj, folder: bool) -> Obj
     @objc("path") fn path(url: Obj) -> Option<Obj>
+    @objc("objectForInfoDictionaryKey:") fn info(b: Obj, key: Obj) -> Option<Obj>
+    @objc("object") fn sender(notification: Obj) -> Obj
     @objc_class("NSBundle") fn bundle_class() -> objc.ObjcClass
     @objc("mainBundle") fn main_bundle(c: objc.ObjcClass) -> Obj
     @objc("bundlePath") fn bundle_path(b: Obj) -> Obj
@@ -203,7 +213,11 @@ pub extern service Ca {
     @objc("setShadowOffset:") fn set_shadow_offset(l: Obj, move v: objc.CgSize)
     @objc_class("CABasicAnimation") fn animation_class() -> objc.ObjcClass
     @objc("animationWithKeyPath:") fn animation(c: objc.ObjcClass, key: Obj) -> Obj
+    @objc("setToValue:") fn set_to(a: Obj, v: Obj)
     @objc("setFromValue:") fn set_from(a: Obj, v: Obj)
+    @objc_class("CAMediaTimingFunction") fn timing_class() -> objc.ObjcClass
+    @objc("functionWithName:") fn timing(c: objc.ObjcClass, name: Obj) -> Obj
+    @objc("setTimingFunction:") fn set_timing(a: Obj, v: Obj)
     @objc("setDuration:") fn set_duration(a: Obj, v: f64)
     @objc("addAnimation:forKey:") fn animate(l: Obj, a: Obj, key: Obj)
 }

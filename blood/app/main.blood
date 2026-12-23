@@ -1,12 +1,58 @@
-/// Pixpaste in Blood.
+/// Pixpaste in Blood: a menu bar app that freezes the screen, selects, copies, pins and saves.
+///
+/// `--bench-capture` times the capture without starting the app, `--settings` opens the
+/// settings at once, `--timed` prints what each capture took, and `--appearance light|dark`
+/// fixes the appearance.
 namespace app
 
-@c_fn("pix_same_address")
-pub fn same_address(address: u64) -> u64 { address }
+priv fn after(args: Vec<str>, name: str) -> str {
+    let at = args.find_index { a => a == name } ?? args.len()
+    if at + 1 < args.len() { args[at + 1].clone() } else { "" }
+}
 
-fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+priv fn start(args: Vec<str>, config: pix.Config) needs { Ui } {
+    let pool = Rt.pool_push()
+    let app = the_app()
+    // In the menu bar only.
+    let _ = Ap.set_policy(app, 1)
+    let appearance = after(args, "--appearance")
+    if !appearance.is_empty() {
+        let name = if appearance == "dark" { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" }
+        Ap.set_appearance(app, .Some(Ap.appearance(Ap.appearance_class(), ns(name))))
+    }
+    // AppKit fades panels in and out for a quarter of a second: a pin would linger after it is
+    // closed and a capture appear late.
+    Fd.set_default(Fd.defaults(Fd.defaults_class()), false, ns("NSAutomaticWindowAnimationsEnabled"))
+
+    let classes = Classes.make()
+    let delegate = Rt.new(classes.delegate)
+    let status = Rt.retain(Ap.status_item(Ap.status_bar(Ap.status_bar_class()), -1.0))
+    let button = Ap.status_button(status)
+    Ap.set_image(button, .Some(icon(ICON_TRAY, 18.0)))
+    Ap.set_tip(button, ns("Pixpaste"))
+    let menu = Rt.new(Ap.menu_class())
+    Ap.set_menu(status, menu)
+
+    let nothing = Obj.at(0)
+    let a = App {
+        delegate, classes, config: config.clone(), probe: Probe { at: pix.Point {} }, menu_pin: nothing,
+        folder_panel: nothing, status, menu, prompt: nothing, timed: args.contains("--timed"),
+    }
+    listen_for_shortcuts()
+    a.take_shortcut()
+    a.refresh_menu()
+    if args.contains("--settings") { a.open_settings() }
+    let _ = Rt.set_ivar(delegate, c"_app", std.hot.box_new(move a))
+    let _ = Rt.set_ivar(delegate, c"_inbox", std.hot.box_new<Vec<Event>>([]))
+    Ap.set_delegate(app, delegate)
+    if Cg.can_capture() { Gcd.run(quick_queue(), 0, Calls.prepare()) }
+    Rt.pool_pop(pool)
+    Ap.run(app)
+}
+
+fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let args = std.os.args()
-    provide { Screen, Readers } {
+    provide { Native } {
         if args.contains("--bench-capture") {
             try {
                 std.sys.Stdio.write_out(bench_capture()?)?
@@ -18,6 +64,7 @@ fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
             }
             return 1
         }
+        start(args, load_config())
     }
     0
 }

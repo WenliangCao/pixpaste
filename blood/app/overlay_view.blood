@@ -1,0 +1,402 @@
+/// The overlay of one display: the frozen picture, the selection on it, the magnifier and the
+/// toolbar. `pix.Overlay` says what to show; this keeps the layers that show it.
+namespace app
+
+/// An area covered with a mosaic, as it shows and as it is copied.
+pub struct Cover { pixels: pix.PixelRect, patch: pix.Picture, layer: Obj }
+
+@derive(Copy)
+priv struct Layers {
+    root: Obj
+    covers: Obj
+    dims: [Obj; 4]
+    draft: Obj
+    contrast: Obj
+    accent: Obj
+    handles: [Obj; 8]
+    badge: Obj
+    badge_text: Obj
+    loupe: Obj
+    cells: Obj
+    swatch: Obj
+    color_text: Obj
+    place_text: Obj
+}
+
+@derive(Copy)
+pub struct Toolbar { view: Obj, size: pix.Size, mosaic: Obj }
+
+pub struct Shown {
+    frozen: Frozen
+    overlay: pix.Overlay
+    covers: Vec<Cover> = []
+    /// Colors as `26, 43, 60` instead of `#1A2B3C`.
+    rgb: bool = false
+    window: Obj
+    view: Obj
+    priv layers: Layers
+    priv toolbar: Option<Toolbar> = .None
+    priv toolbar_at: pix.Rect = pix.Rect {}
+    priv toolbar_shows: bool = false
+}
+
+const HANDLE: f64 = 9.0
+/// Below this side, handles would cover the selection.
+const LEAST_WITH_HANDLES: f64 = 12.0
+const CELL: f64 = 11.0
+const LOUPE_WIDTH: f64 = 143.0
+const LOUPE_GRID: f64 = 99.0
+const LOUPE_HEIGHT: f64 = 145.0
+/// The height of a line of small text.
+const LINE: f64 = 15.0
+const SMALL: f64 = 12.0
+
+/// Borderless, and leaving the app in front active.
+pub const BARE_PANEL: u64 = 1 << 7
+/// Above everything else, on every space, and still when spaces change.
+const COVER: i64 = 1000
+const OVERLAY_BEHAVIOR: u64 = 1 | (1 << 4) | (1 << 6) | (1 << 8)
+/// Entering, leaving and moving, whichever app is active, over all that is visible.
+pub const FOLLOW_POINTER: u64 = 1 | 2 | 0x80 | 0x200
+
+priv fn add_layer(parent: Obj) -> Obj needs { Rt, Ca } {
+    let l = Rt.new(Ca.layer_class())
+    Ca.add(parent, l)
+    Rt.release(l)
+    l
+}
+
+priv fn add_text(parent: Obj, scale: f64, weight: f64, rgb: u32) -> Obj needs { Rt, Ca, Ap } {
+    let l = Rt.new(Ca.text_class())
+    Ca.set_scale(l, scale)
+    Ca.set_font(l, digits(SMALL, weight))
+    Ca.set_font_size(l, SMALL)
+    Ca.set_foreground(l, paint(rgb, 1.0))
+    Ca.add(parent, l)
+    Rt.release(l)
+    l
+}
+
+priv fn add_outline(parent: Obj, width: f64, rgb: u32, alpha: f64) -> Obj needs { Rt, Ca, Ap } {
+    let l = add_layer(parent)
+    Ca.set_border(l, width)
+    Ca.set_border_color(l, paint(rgb, alpha))
+    l
+}
+
+priv fn frame(l: Obj, x: f64, y: f64, w: f64, h: f64) needs { Ca } { Ca.set_frame(l, objc.CgRect.new(x, y, w, h)) }
+
+priv fn frame_around(l: Obj, r: pix.Rect, by: f64) needs { Ca } {
+    frame(l, r.x - by, r.y - by, r.width + 2.0 * by, r.height + 2.0 * by)
+}
+
+priv fn Layers.make(root: Obj, image: Obj, size: pix.Size, scale: f64) -> Layers needs { Ui } {
+    Ca.set_flipped(root, true)
+    let picture = add_layer(root)
+    frame(picture, 0.0, 0.0, size.width, size.height)
+    Ca.set_contents(picture, .Some(image))
+    let covers = add_layer(root)
+    let nothing = Obj.at(0)
+    let dims: [Obj; 4] = [nothing, nothing, nothing, nothing]
+    for i in 0..4u64 {
+        dims[i] = add_layer(root)
+        Ca.set_background(dims[i], paint(0, 0.4))
+    }
+    let draft = add_outline(root, 1.0, ACCENT, 1.0)
+    // The outline straddles the edge, so it also shows on a full-screen selection; a dark
+    // hairline sets it off bright pictures.
+    let contrast = add_outline(root, 1.0, 0, 0.35)
+    let accent = add_outline(root, 2.0, ACCENT, 1.0)
+    let handles: [Obj; 8] = [nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing]
+    for i in 0..8u64 {
+        handles[i] = add_outline(root, 1.5, ACCENT, 1.0)
+        Ca.set_background(handles[i], paint(WHITE, 1.0))
+        Ca.set_radius(handles[i], HANDLE / 2.0)
+    }
+
+    let badge = add_outline(root, 1.0, WHITE, 0.18)
+    Ca.set_background(badge, paint(HUD, 0.9))
+    Ca.set_radius(badge, 6.0)
+    let badge_text = add_text(badge, scale, MEDIUM, HUD_TEXT)
+
+    let loupe = add_layer(root)
+    Ca.set_background(loupe, paint(HUD, 0.9))
+    Ca.set_radius(loupe, 10.0)
+    Ca.set_clips(loupe, true)
+    let cells = add_layer(loupe)
+    frame(cells, 0.0, 0.0, LOUPE_WIDTH, LOUPE_GRID)
+    Ca.set_magnification(cells, ns("nearest"))
+    let grid = Rt.new(Ca.shape_class())
+    let lines = Cg.path()
+    for i in 1..pix.LOUPE_COLUMNS { Cg.path_rect(lines, .None, objc.CgRect.new(i.to_f64() * CELL - 0.25, 0.0, 0.5, LOUPE_GRID)) }
+    for i in 1..pix.LOUPE_ROWS { Cg.path_rect(lines, .None, objc.CgRect.new(0.0, i.to_f64() * CELL - 0.25, LOUPE_WIDTH, 0.5)) }
+    Ca.set_path(grid, lines)
+    Cg.release(lines)
+    Ca.set_fill(grid, paint(WHITE, 0.12))
+    Ca.add(loupe, grid)
+    Rt.release(grid)
+    // Light around dark, so the middle cell shows on any color.
+    let middle = pix.Rect.new((pix.LOUPE_COLUMNS / 2).to_f64() * CELL, (pix.LOUPE_ROWS / 2).to_f64() * CELL, CELL, CELL)
+    frame_around(add_outline(loupe, 1.0, VOID, 1.0), middle, 1.0)
+    frame_around(add_outline(loupe, 1.0, WHITE, 1.0), middle, 2.0)
+    let swatch = add_outline(loupe, 1.0, WHITE, 0.18)
+    let first_line = LOUPE_GRID + (LOUPE_HEIGHT - LOUPE_GRID - 2.0 * LINE - 2.0) / 2.0
+    frame(swatch, 8.0, first_line + 2.0, 11.0, 11.0)
+    Ca.set_radius(swatch, 3.0)
+    let color_text = add_text(loupe, scale, MEDIUM, HUD_TEXT)
+    frame(color_text, 25.0, first_line, LOUPE_WIDTH - 33.0, LINE)
+    let place_text = add_text(loupe, scale, REGULAR, HUD_MUTED)
+    frame(place_text, 8.0, first_line + LINE + 2.0, LOUPE_WIDTH - 16.0, LINE)
+    let edge = add_outline(loupe, 1.0, WHITE, 0.18)
+    frame(edge, 0.0, 0.0, LOUPE_WIDTH, LOUPE_HEIGHT)
+    Ca.set_radius(edge, 10.0)
+    Layers { root, covers, dims, draft, contrast, accent, handles, badge, badge_text, loupe, cells, swatch, color_text, place_text }
+}
+
+/// A view of the app's own class over the whole of `r`.
+pub fn new_view(classes: Classes, r: pix.Rect) -> Obj needs { Rt, Ap } {
+    Ap.init_view(Rt.alloc(classes.view), cg_rect(r))
+}
+
+/// A view that draws with a layer of its own.
+pub fn new_canvas(classes: Classes, r: pix.Rect) -> Obj needs { Rt, Ap, Ca } {
+    let view = new_view(classes, r)
+    let layer = Rt.new(Ca.layer_class())
+    Ap.set_layer(view, layer)
+    Ap.set_layered(view, true)
+    Rt.release(layer)
+    let _ = Rt.set_ivar(view, c"_takes", 1)
+    let area = Ap.init_tracking(Rt.alloc(Ap.tracking_class()), cg_rect(r), FOLLOW_POINTER, view, .None)
+    Ap.track(view, area)
+    Rt.release(area)
+    view
+}
+
+/// A global rectangle where AppKit has it, measured from the bottom of the primary display.
+pub fn to_screen(r: pix.Rect, primary_height: f64) -> objc.CgRect {
+    objc.CgRect.new(r.x, primary_height - r.bottom(), r.width, r.height)
+}
+
+/// Covers the display with its frozen picture. The window is not on the screen yet.
+pub fn Shown.open(move frozen: Frozen, windows: [pix.WindowInfo], pointer: pix.Point, primary_height: f64, classes: Classes) -> Shown needs { Ui } {
+    let d = frozen.display.clone()
+    let bounds = d.local_bounds()
+    let window = Ap.init_window(Rt.alloc(classes.panel), to_screen(d.bounds, primary_height), BARE_PANEL, 2, false)
+    Ap.set_released_when_closed(window, false)
+    Ap.set_level(window, COVER)
+    Ap.set_behavior(window, OVERLAY_BEHAVIOR)
+    Ap.set_animation(window, 2)
+    Ap.set_hides(window, false)
+    Ap.set_opaque(window, true)
+    Ap.set_shadow(window, false)
+    Ap.set_hears_moves(window, true)
+    let content = new_view(classes, bounds)
+    Ap.set_layered(content, true)
+    let view = new_canvas(classes, bounds)
+    Ap.set_name(view, ns("截图选区"))
+    let layers = Layers.make(Ap.layer(view), frozen.image, bounds.size(), d.scale)
+    Ap.add(content, view)
+    Rt.release(view)
+    Ap.set_content(window, content)
+    Rt.release(content)
+    let overlay = pix.Overlay.new(move d, windows, frozen.display.to_local(pointer))
+    overlay.detector.edges = std.mem.replace(mut frozen.edges, .None)
+    Shown { frozen: move frozen, overlay: move overlay, window, view, layers }
+}
+
+/// Closes the window and frees what it showed.
+pub fn Shown.close(move s: Shown) needs { Ui } {
+    Ap.hide(s.window, .None)
+    Ap.close(s.window)
+    Rt.release(s.window)
+    Cg.release(s.frozen.image)
+}
+
+priv fn show(l: Obj, yes: bool) needs { Ca } { Ca.set_hidden(l, !yes) }
+
+/// Brings every layer in line with the overlay's state.
+pub fn Shown.draw(mut s: Shown, magnifier: bool, delegate: Obj) needs { Ui } {
+    Ca.begin(Ca.transaction())
+    Ca.disable_actions(Ca.transaction(), true)
+    let l = s.layers
+    let bounds = s.overlay.selection.bounds
+    let shown = s.overlay.selection.shown()
+    let hole = shown ?? pix.Rect {}
+    frame(l.dims[0], 0.0, 0.0, bounds.width, hole.y)
+    frame(l.dims[1], 0.0, hole.bottom(), bounds.width, bounds.height - hole.bottom())
+    frame(l.dims[2], 0.0, hole.y, hole.x, hole.height)
+    frame(l.dims[3], hole.right(), hole.y, bounds.width - hole.right(), hole.height)
+
+    let selects = shown is .Some(_)
+    show(l.contrast, selects)
+    show(l.accent, selects)
+    if selects {
+        frame_around(l.contrast, hole, 2.0)
+        frame_around(l.accent, hole, 1.0)
+    }
+    let held = selects
+        && !s.overlay.selection.is_hovering()
+        && hole.width >= LEAST_WITH_HANDLES
+        && hole.height >= LEAST_WITH_HANDLES
+    let places: [(f64, f64); 8] = [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 0.5), (1.0, 1.0), (0.5, 1.0), (0.0, 1.0), (0.0, 0.5)]
+    for i in 0..8u64 {
+        show(l.handles[i], held)
+        if held {
+            let at = places[i]
+            frame(l.handles[i], hole.x + at.0 * hole.width - HANDLE / 2.0, hole.y + at.1 * hole.height - HANDLE / 2.0, HANDLE, HANDLE)
+        }
+    }
+
+    let label = s.overlay.size_label()
+    show(l.badge, label is .Some(_))
+    if label is .Some(label) {
+        let text = ns(label)
+        let room = Fd.text_size(text, text_style(digits(SMALL, MEDIUM), .None))
+        let size = pix.Size.new(room.width.ceil() + 16.0, LINE + 8.0)
+        let at = pix.place_badge(hole, size, bounds)
+        frame(l.badge, at.x, at.y, size.width, size.height)
+        frame(l.badge_text, 8.0, 4.0, room.width.ceil() + 1.0, LINE)
+        Ca.set_text(l.badge_text, text)
+    }
+
+    let draft = s.overlay.mosaic_draft()
+    show(l.draft, draft is .Some(_))
+    if draft is .Some(r) { frame_around(l.draft, r, 0.0) }
+
+    let magnified = magnifier && s.overlay.shows_magnifier()
+    show(l.loupe, magnified)
+    if magnified { s.draw_loupe() }
+    s.place_toolbar(delegate)
+    Ca.commit(Ca.transaction())
+}
+
+priv fn Shown.draw_loupe(s: Shown) needs { Ui } {
+    let l = s.layers
+    let cursor = s.overlay.selection.cursor
+    let at = pix.place_magnifier(cursor, pix.Size.new(LOUPE_WIDTH, LOUPE_HEIGHT), s.overlay.selection.bounds)
+    frame(l.loupe, at.x, at.y, LOUPE_WIDTH, LOUPE_HEIGHT)
+    let (x, y) = s.frozen.display.pixel_at(cursor)
+    let seen = s.frozen.view().loupe(x, y)
+    let bytes: Vec<u8> = Vec.with_capacity(pix.LOUPE_COLUMNS * pix.LOUPE_ROWS * 4)
+    for cell in seen.cells {
+        let c = cell ?? pix.Rgb.new(0x1F, 0x1F, 0x24)
+        for v in [c.b, c.g, c.r, 255u8] { bytes.push(v) }
+    }
+    let image = cg_image(bytes, pix.LOUPE_COLUMNS.to_u32(), pix.LOUPE_ROWS.to_u32(), BLUE_FIRST_OPAQUE)
+    Ca.set_contents(l.cells, .Some(image))
+    Cg.release(image)
+    let c = seen.center
+    Ca.set_background(l.swatch, paint((c.r.to_u32() << 16) | (c.g.to_u32() << 8) | c.b.to_u32(), 1.0))
+    Ca.set_text(l.color_text, ns(c.text(if s.rgb { .Rgb } else { .Hex })))
+    Ca.set_text(l.place_text, ns("$x, $y"))
+}
+
+/// The color under the pointer, as the magnifier shows it.
+pub fn Shown.color_text(s: Shown) -> Option<str> {
+    let (x, y) = s.frozen.display.pixel_at(s.overlay.selection.cursor)
+    let c = s.frozen.view().at(x.to_i64(), y.to_i64())?
+    .Some(c.text(if s.rgb { .Rgb } else { .Hex }))
+}
+
+/// Whether the pointer is on the toolbar, which hears it instead.
+pub fn Shown.on_toolbar(s: Shown, at: pix.Point) -> bool { s.toolbar_shows && s.toolbar_at.contains(at) }
+
+priv fn Shown.place_toolbar(mut s: Shown, delegate: Obj) needs { Ui } {
+    let shows = s.overlay.selection.shows_toolbar()
+    if shows && s.toolbar is .None { s.toolbar = .Some(make_toolbar(delegate, s.window, s.view)) }
+    let .Some(t) = s.toolbar else { return }
+    if shows {
+        let at = pix.place_toolbar(s.overlay.selection.rect ?? pix.Rect {}, t.size, s.overlay.selection.bounds)
+        s.toolbar_at = pix.Rect.new(at.x, at.y, t.size.width, t.size.height)
+        Ap.set_origin(t.view, objc.CgPoint { x: at.x, y: at.y })
+        Ap.set_state(t.mosaic, if s.overlay.mosaic_tool { 1 } else { 0 })
+    }
+    if shows != s.toolbar_shows {
+        Ap.set_hidden(t.view, !shows)
+        if shows { rise(t.view, 4.0) }
+        s.toolbar_shows = shows
+    }
+}
+
+/// Covers `area`, in points of the display, for good.
+pub fn Shown.cover(mut s: Shown, area: pix.Rect) needs { Ui } fails { pix.PictureError } {
+    let pixels = s.frozen.display.pixels_of(area)
+    let side = (pix.BLOCK_POINTS * s.frozen.display.scale).round().to_u32()
+    let seed = (Rt.random().to_u64() << 32) | Rt.random().to_u64()
+    let patch = pix.mosaic(s.frozen.view(), pixels, side, seed)?
+    let image = cg_image(patch.raw.pixels, patch.width(), patch.height(), RED_FIRST_OPAQUE)
+    let layer = add_layer(s.layers.covers)
+    Ca.set_contents(layer, .Some(image))
+    Cg.release(image)
+    frame_around(layer, area, 0.0)
+    s.covers.push(Cover { pixels, patch: move patch, layer })
+}
+
+/// Takes the last mosaic away.
+pub fn Shown.uncover(mut s: Shown) needs { Ca } {
+    let .Some(last) = (try s.covers.pop()).ok() else { return }
+    Ca.remove(last.layer)
+}
+
+/// How far, in points, a selection may be from a window's frame to cut the window out.
+const WINDOW_SLACK: f64 = 0.5
+
+/// The selected pixels with the mosaics over them. A window selected whole is cut out, clear
+/// outside its rounded corners; if that fails, the frozen pixels are taken as they are.
+pub fn Shown.taken(s: Shown, windows: [pix.WindowInfo]) -> pix.Picture needs { Screen } fails { pix.PictureError } {
+    let d = s.frozen.display
+    let rect = s.overlay.selection.shown() ?? pix.Rect {}
+    let area = d.pixels_of(rect)
+    let picture = picture_of(s.frozen, area)?
+    let global = d.to_global(rect)
+    for w in windows {
+        // Front to back, so the window seen wins over one of the same frame behind it.
+        if !w.bounds.approx_eq(global, WINDOW_SLACK) { continue }
+        let alone = (try capture_window(w.id, area.width, area.height)).ok()
+        if alone is .Some(alone) {
+            // The screen draws a window's border over its outermost point.
+            let cut = (try picture.cut_out(alone, d.scale.ceil().to_u32())).ok()
+            if move cut is .Some(cut) { picture = move cut }
+        }
+        break
+    }
+    for c in s.covers {
+        picture.lay_over(c.patch, c.pixels.x.to_i64() - area.x.to_i64(), c.pixels.y.to_i64() - area.y.to_i64())
+    }
+    picture
+}
+
+/// Suggests again what is under the pointer.
+pub fn Shown.refresh(mut s: Shown, elements: [pix.Rect], on: pix.Detection) {
+    s.overlay.refresh(elements, s.frozen.view(), on)
+}
+
+pub fn Shown.press(mut s: Shown, at: pix.Point, clicks: u32) -> pix.Action {
+    if s.overlay.begin_mosaic(at) { return .Redraw }
+    s.overlay.selection.press(at, clicks)
+}
+
+pub fn Shown.drag(mut s: Shown, at: pix.Point, square: bool) {
+    if s.overlay.is_drawing_mosaic() {
+        s.overlay.drag_mosaic(at)
+    } else {
+        let _ = s.overlay.selection.drag(at, square)
+    }
+}
+
+/// `NSCursorFrameResizePosition`: top, left, bottom, right.
+const FROM_TOP: u64 = 1
+const FROM_LEFT: u64 = 2
+const BOTH_WAYS: u64 = 3
+
+pub fn Shown.use_cursor(s: Shown) needs { Ap } {
+    let c = Ap.cursor_class()
+    Ap.use_cursor(match s.overlay.cursor_shape() {
+        .Crosshair => Ap.crosshair(c)
+        .Move => Ap.hand(c)
+        .ResizeEw => Ap.resize(c, FROM_LEFT, BOTH_WAYS)
+        .ResizeNs => Ap.resize(c, FROM_TOP, BOTH_WAYS)
+        .ResizeNwSe => Ap.resize(c, FROM_TOP | FROM_LEFT, BOTH_WAYS)
+        .ResizeNeSw => Ap.resize(c, FROM_TOP | 8, BOTH_WAYS)
+    })
+}

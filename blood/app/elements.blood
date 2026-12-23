@@ -1,0 +1,109 @@
+/// The interface elements under the pointer, from the accessibility API. Asking can take as
+/// long as the other app likes, so it is done off the main thread, one point at a time.
+namespace app
+
+/// What is known of the elements under the pointer.
+pub struct Probe {
+    on: bool = false
+    busy: bool = false
+    /// Where to look next, once the present answer is in.
+    wanted: Option<(pix.Point, i32)> = .None
+    asked: Option<pix.Point> = .None
+    /// Where the elements below were looked up, and they, innermost first in global points.
+    at: pix.Point
+    found: Vec<pix.Rect> = []
+}
+
+priv struct Lookup { at: pix.Point, pid: i32, found: Vec<pix.Rect> = [] }
+
+/// How long an app may take to answer, in seconds.
+const ANSWER_TIME: f32 = 0.08
+const MOST_ANCESTORS: u32 = 8
+const LEAST_ELEMENT: f64 = 8.0
+/// Closer than this to the last place, looking again finds the same.
+const SAME_PLACE_SQ: f64 = 4.0
+const NEAR_SQ: f64 = 576.0
+
+/// Looks up what the app `pid` has at `at`; [[Event.Elements]] tells when it is known.
+pub fn Probe.look(mut p: Probe, at: pix.Point, pid: i32) needs { Gcd, Calls } {
+    if !p.on { return }
+    if p.busy {
+        p.wanted = .Some((at, pid))
+        return
+    }
+    if p.asked is .Some(last) && last.distance_sq(at) < SAME_PLACE_SQ { return }
+    p.asked = .Some(at)
+    p.busy = true
+    Gcd.run(quick_queue(), std.hot.box_new_shared(Lookup { at, pid }), Calls.elements())
+}
+
+/// Takes the answer, and looks where the pointer went meanwhile.
+pub fn Probe.answer(mut p: Probe, job: u64) needs { Gcd, Calls } {
+    let done = std.hot.box_into_inner<Lookup>(job)
+    p.busy = false
+    p.at = done.at
+    p.found = move done.found
+    let next = p.wanted
+    p.wanted = .None
+    if next is .Some(next) { p.look(next.0, next.1) }
+}
+
+/// The elements known at `at`: those looked up close by, or that hold it.
+pub fn Probe.near(p: Probe, at: pix.Point) -> Vec<pix.Rect> {
+    let holds = p.at.distance_sq(at) <= NEAR_SQ || p.found.any { r => r.contains(at) }
+    if holds { p.found.clone() } else { [] }
+}
+
+@c_fn("pix_elements")
+pub fn look_up(job: u64) {
+    provide { Screen, Calls } {
+        let pool = Rt.pool_push()
+        let l = std.hot.box_take<Lookup>(job)
+        l.found = elements_at(l.pid, l.at)
+        std.hot.box_put(job, move l)
+        Rt.pool_pop(pool)
+        Gcd.run(Gcd.main_queue(), job, Calls.elements_done())
+    }
+}
+
+priv fn attribute(e: Obj, name: str) -> Option<Obj> needs { Cg, Fd } {
+    let value: Option<Obj> = .None
+    if Cg.ax_attribute(e, ns(name), mut value) != 0 { return .None }
+    value
+}
+
+/// `kAXValueCGPointType` and `kAXValueCGSizeType`.
+const POINT_VALUE: u32 = 1
+const SIZE_VALUE: u32 = 2
+
+priv fn frame_of(e: Obj) -> Option<pix.Rect> needs { Cg, Fd } {
+    let position = attribute(e, "AXPosition")?
+    defer Cg.release(position)
+    let extent = attribute(e, "AXSize")?
+    defer Cg.release(extent)
+    let p = objc.CgPoint { x: 0.0, y: 0.0 }
+    let s = objc.CgSize { width: 0.0, height: 0.0 }
+    if !Cg.ax_point(position, POINT_VALUE, mut p) || !Cg.ax_size(extent, SIZE_VALUE, mut s) { return .None }
+    .Some(pix.Rect.new(p.x, p.y, s.width, s.height))
+}
+
+/// The element of the app `pid` at `at` and the ones around it. Asked for that app alone, the
+/// system does not answer with the overlay itself.
+priv fn elements_at(pid: i32, at: pix.Point) -> Vec<pix.Rect> needs { Cg, Fd } {
+    let found: Vec<pix.Rect> = []
+    let app = Cg.ax_app(pid)
+    let _ = Cg.ax_timeout(app, ANSWER_TIME)
+    let next: Option<Obj> = .None
+    if Cg.ax_at(app, at.x.to_f32(), at.y.to_f32(), mut next) != 0 { next = .None }
+    for _ in 0..MOST_ANCESTORS {
+        let .Some(e) = next else { break }
+        if frame_of(e) is .Some(r) {
+            if r.width >= LEAST_ELEMENT && r.height >= LEAST_ELEMENT && r.contains(at) { found.push(r) }
+        }
+        next = attribute(e, "AXParent")
+        Cg.release(e)
+    }
+    if next is .Some(e) { Cg.release(e) }
+    Cg.release(app)
+    found
+}

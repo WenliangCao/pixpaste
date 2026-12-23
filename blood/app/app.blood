@@ -1,0 +1,563 @@
+/// The app's state, and what each event does to it.
+namespace app
+
+pub struct App {
+    delegate: Obj
+    classes: Classes
+    config: pix.Config
+    /// The overlay of every display while capturing, the primary one first.
+    shown: Vec<Shown> = []
+    /// The windows on the screen when captured, front to back in global points.
+    windows: Vec<pix.WindowInfo> = []
+    probe: Probe
+    pins: Vec<Pin> = []
+    /// The pin whose menu is open.
+    menu_pin: Obj
+    saving: Vec<Saving> = []
+    /// The panel that picks the default folder, while it is open.
+    folder_panel: Obj
+    status: Obj
+    menu: Obj
+    settings: Vec<Settings> = []
+    prompt: Obj
+    shortcut: Option<Obj> = .None
+    /// What went wrong last, until the next capture or change of a setting.
+    error: str = ""
+    /// Prints what a capture took.
+    timed: bool = false
+}
+
+/// Height of the primary display, from whose bottom AppKit measures.
+priv fn primary_height() -> f64 needs { Cg } { Cg.display_bounds(Cg.main_display()).size.height }
+
+priv fn pointer() -> pix.Point needs { Cg } {
+    let e = Cg.event(.None)
+    let p = Cg.event_location(e)
+    Cg.release(e)
+    pix.Point.new(p.x, p.y)
+}
+
+priv fn config_path() -> str needs { std.sys.Env } {
+    std.path.join(home(), "Library/Application Support/io.pixpaste.blood/config.json")
+}
+
+pub fn load_config() -> pix.Config needs { std.sys.Env, std.sys.Fs } {
+    let text = std.sys.Fs.read_text(config_path()) ?? ""
+    pix.Config.from_json(text) ?? pix.Config {}
+}
+
+pub fn save_config(c: pix.Config) needs { Ui } {
+    let path = config_path()
+    let folder = std.path.parent(path) ?? ""
+    let _ = (try std.sys.Fs.make_dir_all(folder)).ok()
+    let _ = (try std.sys.Fs.write(path, std.bytes.of_str(c.to_json()))).ok()
+}
+
+/// Does what `e` asks for.
+pub fn handle(mut a: App, e: Event) needs { Ui } {
+    match e {
+        .Capture => a.capture()
+        .Reopened => a.open_settings()
+        .Refresh => a.refresh_settings()
+        .Used { tag, sender } => a.used(tag, sender)
+        .Closed { window } => a.window_closed(window)
+        .Chosen { panel, ok } => a.chosen(panel, ok)
+        .Elements { job } => {
+            a.probe.answer(job)
+            for i in 0..a.shown.len() { if a.shown[i].overlay.pointer_inside { a.look(i) } }
+        }
+        .Press { view, at, clicks } => {
+            if a.overlay_of(view) is .Some(i) { a.press(i, at, clicks) }
+            if a.pin_of(view) is .Some(i) && clicks >= 2 && a.config.pin_double_click_close { a.close_pin(i) }
+            if a.records(view) { a.toggle_recording() }
+        }
+        .Move { view, at, held, down } => {
+            if a.overlay_of(view) is .Some(i) { a.move_pointer(i, at, held, down) }
+        }
+        .Release { view, at } => { if a.overlay_of(view) is .Some(i) { a.release(i, at) } }
+        .RightPress { view, at } => {
+            if a.overlay_of(view) is .Some(i) { a.cancel(i) }
+            if a.pin_of(view) is .Some(i) {
+                a.menu_pin = view
+                a.pins[i].menu(at, a.delegate)
+            }
+        }
+        .Enter { view } => { if a.pin_of(view) is .Some(i) { a.pins[i].hover(true) } }
+        .Leave { view } => {
+            if a.pin_of(view) is .Some(i) { a.pins[i].hover(false) }
+            if a.overlay_of(view) is .Some(i) {
+                a.shown[i].overlay.set_pointer_inside(false)
+                a.draw(i)
+            }
+        }
+        .Scroll { view, by, held } => a.scroll(view, by, held)
+        .Key { view, code, held, repeated } => {
+            if a.overlay_of(view) is .Some(i) { a.overlay_key(i, code, held) }
+            if a.pin_of(view) is .Some(i) { a.pin_key(i, code, held) }
+            if a.records(view) && !repeated { a.record_key(code, held) }
+        }
+        .Modifiers { view, held } => {
+            if a.overlay_of(view) is .Some(i) {
+                a.shown[i].rgb = held.shift
+                a.draw(i)
+            }
+            if a.records(view) { a.record_held(held) }
+        }
+        .Blur { view } => { if a.records(view) { a.end_recording("") } }
+    }
+}
+
+priv fn App.overlay_of(a: App, view: Obj) -> Option<u64> { a.shown.find_index { s => s.view == view } }
+
+priv fn App.pin_of(a: App, view: Obj) -> Option<u64> { a.pins.find_index { p => p.view == view } }
+
+/// Whether `view` is where a shortcut is recorded.
+priv fn App.records(a: App, view: Obj) -> bool { a.settings.any { s => s.recorder == view } }
+
+/// The window under a global point.
+priv fn App.window_at(a: App, at: pix.Point) -> Option<u64> { a.windows.find_index { w => w.bounds.contains(at) } }
+
+/// The panel's picture that waits to be saved.
+priv fn App.saving_with(a: App, panel: Obj) -> Option<u64> { a.saving.find_index { s => s.panel == panel } }
+
+priv fn App.settings_in(a: App, window: Obj) -> Option<u64> { a.settings.find_index { s => s.window == window } }
+
+/// The display with a settled selection.
+priv fn App.settled(a: App) -> Option<u64> { a.shown.find_index { s => s.overlay.selection.shows_toolbar() } }
+
+pub fn App.report(mut a: App, what: str) needs { Ui } {
+    a.error = what.clone()
+    std.sys.Stdio.eprintln(what)
+    a.show_error()
+}
+
+// Capturing
+
+pub fn App.capture(mut a: App) needs { Ui } {
+    if !a.shown.is_empty() { return }
+    a.error = ""
+    if !Cg.can_capture() {
+        a.open_prompt()
+        return
+    }
+    let start = std.perf.now_ns()
+    let taken = start
+    try {
+        let f = freeze(a.config.detect_visual_regions)?
+        taken = std.perf.now_ns()
+        a.open_overlays(move f)
+    } catch {
+        CaptureError { reason } => a.report("截图失败: $reason")
+    }
+    if a.timed {
+        let opened = std.perf.now_ns()
+        std.sys.Stdio.eprintln("capture ${(taken - start) / 1000} us, overlay ${(opened - taken) / 1000} us")
+    }
+}
+
+/// Covers every display with its frozen picture. The keyboard goes to the one the pointer is on.
+priv fn App.open_overlays(mut a: App, move f: Freeze) needs { Ui } {
+    let at = pointer()
+    let height = primary_height()
+    a.windows = move f.windows
+    a.probe = Probe { on: a.config.detect_accessibility && Cg.trusted(), at: pix.Point {} }
+    let focused: u64 = 0
+    for frozen in move f.displays {
+        if frozen.display.bounds.contains(at) { focused = a.shown.len() }
+        a.shown.push(Shown.open(move frozen, a.windows, at, height, a.classes))
+    }
+    for i in 0..a.shown.len() {
+        a.look(i)
+        if i != focused { Ap.show(a.shown[i].window) }
+    }
+    let s = a.shown[focused]
+    Ap.show_with_keys(s.window, .None)
+    let _ = Ap.focus(s.window, .Some(s.view))
+    Ap.use_cursor(Ap.crosshair(Ap.cursor_class()))
+    Ca.flush(Ca.transaction())
+}
+
+/// Closes every overlay, which frees the frozen pictures.
+priv fn App.end_capture(mut a: App) needs { Ui } {
+    let shown = std.mem.replace(mut a.shown, [])
+    for s in move shown { s.close() }
+    a.windows = []
+    a.probe.on = false
+    Ap.use_cursor(Ap.arrow(Ap.cursor_class()))
+}
+
+priv fn App.draw(mut a: App, i: u64) needs { Ui } { a.shown[i].draw(a.config.show_magnifier, a.delegate) }
+
+/// Looks up what is under the pointer again: windows and regions at once, elements when their
+/// app has answered.
+priv fn App.look(mut a: App, i: u64) needs { Ui } {
+    if a.shown[i].overlay.selection.is_hovering() {
+        let d = a.shown[i].frozen.display.bounds
+        let cursor = a.shown[i].overlay.selection.cursor
+        let at = pix.Point.new(cursor.x + d.x, cursor.y + d.y)
+        if a.window_at(at) is .Some(w) { a.probe.look(at, a.windows[w].pid) }
+        let elements = a.probe.near(at)
+        a.shown[i].refresh(elements, a.config.detection())
+    }
+    a.draw(i)
+}
+
+priv fn App.press(mut a: App, i: u64, at: pix.Point, clicks: u32) needs { Ui } {
+    let action = a.shown[i].press(at, clicks)
+    if action is .Copy {
+        if a.config.double_click_to_copy { a.finish(i, TOOL_COPY) }
+    } else {
+        a.draw(i)
+    }
+}
+
+priv fn App.move_pointer(mut a: App, i: u64, at: pix.Point, held: Held, down: bool) needs { Ui } {
+    if !down && a.shown[i].on_toolbar(at) {
+        Ap.use_cursor(Ap.arrow(Ap.cursor_class()))
+        return
+    }
+    a.shown[i].rgb = held.shift
+    if down {
+        a.shown[i].drag(at, held.shift)
+        a.draw(i)
+    } else {
+        a.shown[i].overlay.set_pointer_inside(true)
+        let _ = a.shown[i].overlay.selection.drag(at, held.shift)
+        a.look(i)
+    }
+    a.shown[i].use_cursor()
+}
+
+priv fn App.release(mut a: App, i: u64, at: pix.Point) needs { Ui } {
+    if a.shown[i].overlay.is_drawing_mosaic() {
+        a.shown[i].overlay.drag_mosaic(at)
+        if a.shown[i].overlay.end_mosaic() is .Some(area) {
+            try { a.shown[i].cover(area)? } catch { pix.PictureError { reason } => a.report("打码失败: $reason") }
+        }
+        a.draw(i)
+    } else {
+        let _ = a.shown[i].overlay.selection.release(at)
+        a.look(i)
+    }
+}
+
+/// Escape and the right button: first the selection goes, then the overlay.
+priv fn App.cancel(mut a: App, i: u64) needs { Ui } {
+    if a.shown[i].overlay.cancel() is .Exit {
+        a.end_capture()
+    } else {
+        // The mosaics go with the selection they were made in.
+        while !a.shown[i].covers.is_empty() { a.shown[i].uncover() }
+        a.look(i)
+    }
+}
+
+const ESCAPE: u16 = 53
+const RETURN: u16 = 36
+const KEYPAD_ENTER: u16 = 76
+const TAB: u16 = 48
+const F3: u16 = 99
+const KEY_A: u16 = 0
+const KEY_S: u16 = 1
+const KEY_D: u16 = 2
+const KEY_Z: u16 = 6
+const KEY_C: u16 = 8
+const KEY_W: u16 = 13
+const KEY_T: u16 = 17
+const KEY_M: u16 = 46
+const LEFT: u16 = 123
+const RIGHT: u16 = 124
+const DOWN: u16 = 125
+const UP: u16 = 126
+
+priv fn App.overlay_key(mut a: App, i: u64, code: u16, held: Held) needs { Ui } {
+    let command = held.command
+    if code == ESCAPE { a.cancel(i); return }
+    if code == RETURN || code == KEYPAD_ENTER || (code == KEY_C && command) { a.finish(i, TOOL_COPY); return }
+    if code == KEY_T || code == F3 { a.finish(i, TOOL_PIN); return }
+    if code == KEY_S && command { a.finish(i, TOOL_SAVE); return }
+    if code == KEY_C {
+        if a.shown[i].color_text() is .Some(text) && !copy_text(text) { a.report("复制色值 $text 失败") }
+        return
+    }
+    if code == KEY_M && !command {
+        a.shown[i].overlay.toggle_mosaic()
+    } else if code == KEY_Z && command {
+        a.shown[i].uncover()
+    } else if code == KEY_A && command {
+        let _ = a.shown[i].overlay.selection.select_all()
+    } else if code == TAB {
+        a.shown[i].overlay.cycle(if held.shift { -1 } else { 1 })
+    } else {
+        let step: (i32, i32) = match code {
+            LEFT => (-1, 0)
+            RIGHT => (1, 0)
+            UP => (0, -1)
+            DOWN => (0, 1)
+            KEY_A => (-1, 0)
+            KEY_D => if command { (0, 0) } else { (1, 0) }
+            KEY_W => if command { (0, 0) } else { (0, -1) }
+            KEY_S => (0, 1)
+            _ => (0, 0)
+        }
+        if step.0 == 0 && step.1 == 0 { return }
+        let far = if held.option { 1.0 / a.shown[i].frozen.display.scale } else if command && held.shift { 10.0 } else { 1.0 }
+        a.shown[i].overlay.set_pointer_inside(true)
+        let _ = a.shown[i].overlay.selection.nudge(step.0, step.1, held.shift, far)
+        a.look(i)
+        return
+    }
+    a.draw(i)
+    a.shown[i].use_cursor()
+}
+
+priv fn App.scroll(mut a: App, view: Obj, by: pix.Scroll, held: Held) needs { Ui } {
+    if a.overlay_of(view) is .Some(i) {
+        let dy = match by { .Points(d) => d, .Lines(d) => d }
+        if dy.abs() >= 0.5 {
+            a.shown[i].overlay.cycle(if dy > 0.0 { 1 } else { -1 })
+            a.draw(i)
+        }
+    }
+    if a.pin_of(view) is .Some(i) {
+        if held.option {
+            a.pins[i].shown.scroll_opacity(by)
+        } else if a.config.pin_scroll_zoom {
+            a.pins[i].shown.scroll_zoom(by)
+        }
+        a.pins[i].fit()
+    }
+}
+
+/// Copies, pins or saves the selection and ends the capture.
+priv fn App.finish(mut a: App, i: u64, tool: i64) needs { Ui } {
+    if a.shown[i].overlay.selection.shown() is .None { return }
+    let start = std.perf.now_ns()
+    let scale = a.shown[i].frozen.display.scale
+    let rect = a.shown[i].overlay.selection.shown() ?? pix.Rect {}
+    let global = a.shown[i].frozen.display.to_global(rect)
+    let what = if tool == TOOL_COPY { "复制" } else if tool == TOOL_PIN { "贴图" } else { "保存" }
+    try {
+        let picture = a.shown[i].taken(a.windows)?
+        if tool == TOOL_COPY {
+            copy_picture(picture, scale)?
+        } else if tool == TOOL_PIN {
+            a.pins.push(Pin.open(move picture, to_screen(global, primary_height()), scale, a.config.pin_shadow, a.classes))
+            a.refresh_menu()
+        } else {
+            a.save(move picture, scale)
+        }
+        a.end_capture()
+    } catch {
+        pix.PictureError { reason } => {
+            a.end_capture()
+            a.report("${what}失败: $reason")
+        }
+    }
+    if a.timed {
+        let done = std.perf.now_ns()
+        std.sys.Stdio.eprintln("$what ${(done - start) / 1000} us")
+    }
+}
+
+priv fn App.save(mut a: App, move picture: pix.Picture, scale: f64) needs { Ui } {
+    let name = a.config.file_name(time_stamp())
+    let folder = save_folder(a.config)
+    if !a.config.saves_quickly() {
+        let panel = ask_where(name, folder, a.config.format())
+        a.saving.push(Saving { panel, picture: move picture, scale })
+        return
+    }
+    try {
+        write_picture(picture, std.path.join(folder, name), a.config.format(), scale, a.config.jpeg_quality)?
+    } catch {
+        pix.PictureError { reason } => a.report("保存失败: $reason")
+    }
+}
+
+/// The user answered a panel.
+priv fn App.chosen(mut a: App, panel: Obj, ok: bool) needs { Ui } {
+    let path = if ok { chosen_path(panel) } else { "" }
+    if panel == a.folder_panel {
+        a.folder_panel = Obj.at(0)
+        if !path.is_empty() {
+            a.config.save_directory = .Some(path.clone())
+            a.config_changed()
+            a.refresh_settings()
+        }
+    }
+    if a.saving_with(panel) is .Some(i) {
+        let .Some(s) = (try a.saving.remove(i)).ok() else { return }
+        if !path.is_empty() {
+            try {
+                write_picture(s.picture, path, format_of(path) ?? a.config.format(), s.scale, a.config.jpeg_quality)?
+            } catch {
+                pix.PictureError { reason } => a.report("保存失败: $reason")
+            }
+        }
+    }
+    Rt.release(panel)
+}
+
+// Pins
+
+const KEY_ZOOM: f64 = 1.12
+
+priv fn App.close_pin(mut a: App, i: u64) needs { Ui } {
+    let .Some(p) = (try a.pins.remove(i)).ok() else { return }
+    p.close()
+    a.refresh_menu()
+}
+
+priv fn App.close_pins(mut a: App) needs { Ui } {
+    let pins = std.mem.replace(mut a.pins, [])
+    for p in move pins { p.close() }
+    a.refresh_menu()
+}
+
+priv fn App.copy_pin(mut a: App, i: u64) needs { Ui } {
+    let picture = a.pins[i].picture()
+    let scale = a.pins[i].scale
+    try { copy_picture(picture, scale)? } catch { pix.PictureError { reason } => a.report("复制贴图失败: $reason") }
+}
+
+priv fn App.save_pin(mut a: App, i: u64) needs { Ui } {
+    let picture = a.pins[i].picture()
+    a.save(move picture, a.pins[i].scale)
+}
+
+priv fn App.pin_key(mut a: App, i: u64, code: u16, held: Held) needs { Ui } {
+    if code == ESCAPE || (code == KEY_W && held.command) { a.close_pin(i); return }
+    if code == KEY_C && held.command { a.copy_pin(i); return }
+    if code == KEY_S && held.command { a.save_pin(i); return }
+    match code {
+        29 | 82 => { a.pins[i].shown.zoom = 1.0 }
+        24 | 69 => a.pins[i].shown.zoom_by(KEY_ZOOM)
+        27 | 78 => a.pins[i].shown.zoom_by(1.0 / KEY_ZOOM)
+        _ => { return }
+    }
+    a.pins[i].fit()
+}
+
+priv fn App.pin_used(mut a: App, tag: i64) needs { Ui } {
+    let .Some(i) = a.pin_of(a.menu_pin) else { return }
+    match tag {
+        PIN_COPY => a.copy_pin(i)
+        PIN_SAVE => a.save_pin(i)
+        PIN_CLOSE => a.close_pin(i)
+        _ => {
+            match tag {
+                PIN_ACTUAL => { a.pins[i].shown.zoom = 1.0 }
+                PIN_OPAQUE => a.pins[i].shown.set_opacity(1.0)
+                PIN_THREE_QUARTERS => a.pins[i].shown.set_opacity(0.75)
+                _ => a.pins[i].shown.set_opacity(0.5)
+            }
+            a.pins[i].fit()
+        }
+    }
+}
+
+// The menu bar
+
+pub fn App.refresh_menu(mut a: App) needs { Ui } {
+    Ap.clear_menu(a.menu)
+    add_choice(a.menu, a.delegate, "截图  (${shortcut_label(a.config.capture_shortcut)})", "", MENU_CAPTURE, false)
+    add_choice(a.menu, a.delegate, "", "", 0, false)
+    if !a.pins.is_empty() {
+        add_choice(a.menu, a.delegate, "关闭全部贴图 (${a.pins.len()})", "", MENU_CLOSE_PINS, false)
+        add_choice(a.menu, a.delegate, "", "", 0, false)
+    }
+    add_choice(a.menu, a.delegate, "偏好设置…", "", MENU_SETTINGS, false)
+    add_choice(a.menu, a.delegate, "", "", 0, false)
+    add_choice(a.menu, a.delegate, "退出 Pixpaste", "", MENU_QUIT, false)
+}
+
+/// Gives the present shortcut back and takes the configured one.
+pub fn App.take_shortcut(mut a: App) needs { Ui } {
+    a.drop_shortcut()
+    a.shortcut = register_shortcut(a.config.capture_shortcut)
+    if a.shortcut is .None { a.report_quietly("快捷键 ${a.config.capture_shortcut} 已被占用") }
+}
+
+pub fn App.drop_shortcut(mut a: App) needs { Keys } {
+    if a.shortcut is .Some(key) { let _ = Keys.give_back(key) }
+    a.shortcut = .None
+}
+
+priv fn App.report_quietly(a: App, what: str) needs { Ui } { std.sys.Stdio.eprintln(what) }
+
+pub fn App.config_changed(mut a: App) needs { Ui } {
+    a.error = ""
+    save_config(a.config)
+    a.show_error()
+}
+
+/// A button, a menu item or a setting was used.
+priv fn App.used(mut a: App, tag: i64, sender: Obj) needs { Ui } {
+    match tag {
+        TOOL_CANCEL => a.end_capture()
+        MENU_CAPTURE | SET_CAPTURE => a.capture()
+        MENU_CLOSE_PINS => a.close_pins()
+        MENU_SETTINGS => a.open_settings()
+        MENU_QUIT => Ap.quit(the_app(), .None)
+        PROMPT_REOPEN => a.reopen()
+        PROMPT_CLOSE => { if !a.prompt.is_nil() { Ap.close(a.prompt) } }
+        ALLOW_CAPTURE => {
+            let _ = Cg.ask_to_capture()
+            open_privacy("Privacy_ScreenCapture")
+        }
+        ALLOW_ELEMENTS => {
+            let options = Fd.dictionary(Fd.dictionary_class())
+            Fd.put(options, Fd.boolean(Fd.number_class(), true), ns("AXTrustedCheckOptionPrompt"))
+            let _ = Cg.ask_trust(options)
+            open_privacy("Privacy_Accessibility")
+        }
+        _ => {
+            if tag >= SET_TAB {
+                a.setting_used(tag, sender)
+            } else if tag >= PIN_COPY {
+                a.pin_used(tag)
+            } else if a.settled() is .Some(i) {
+                if tag == TOOL_MOSAIC {
+                    a.shown[i].overlay.toggle_mosaic()
+                    a.draw(i)
+                } else {
+                    a.finish(i, tag)
+                }
+            }
+        }
+    }
+}
+
+priv fn open_privacy(page: str) needs { Ap, Fd } {
+    let url = Fd.url(Fd.url_class(), ns("x-apple.systempreferences:com.apple.preference.security?$page"))
+    let _ = Ap.open_url(Ap.workspace(Ap.workspace_class()), url)
+}
+
+/// Captures if that is allowed by now, else starts the app anew: a permission counts only for
+/// a process that starts after it was given.
+priv fn App.reopen(mut a: App) needs { Ui } {
+    if Cg.can_capture() {
+        Ap.close(a.prompt)
+        a.capture()
+        return
+    }
+    let bundle = text_of(.Some(Fd.bundle_path(Fd.main_bundle(Fd.bundle_class()))))
+    a.drop_shortcut()
+    let command = std.sys.command("/usr/bin/open")
+    command.args = ["-n", bundle]
+    if (try std.sys.Process.run_status(command)).ok() is .None { return }
+    Ap.quit(the_app(), .None)
+}
+
+priv fn App.window_closed(mut a: App, window: Obj) needs { Ui } {
+    if window == a.prompt {
+        a.prompt = Obj.at(0)
+        Fd.release_later(window)
+    }
+    if a.settings_in(window) is .Some(i) {
+        a.end_recording("")
+        let _ = (try a.settings.remove(i)).ok()
+        Fd.release_later(window)
+    }
+}
