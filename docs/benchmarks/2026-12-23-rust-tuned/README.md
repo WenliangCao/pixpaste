@@ -39,7 +39,7 @@
 | JPEG，界面 / 照片 | 9.6 / 11.4 ms | 1.9 / 2.1 ms | 4.9 / 5.3 |
 | TIFF，界面 / 照片 | 21.6 / 61.7 ms | 5.6 / 15.0 ms | 3.8 / 4.1 |
 
-编码后的大小相差不到 1.1%。Blood 的数字取自[上一份报告](https://github.com/WenliangCao/Pixpaste/blob/experiment/blood-rewrite/docs/benchmarks/2026-12-23-blood/README.md)，那次编码用的是别的图，所以只引用与内容无关的边缘索引。
+编码后的大小相差不到 1.1%。Blood 的数字取自分支 `experiment/blood-rewrite` 上的 `docs/benchmarks/2026-12-23-blood`，那次编码用的是别的图，所以只引用与内容无关的边缘索引。
 
 ## 改了什么
 
