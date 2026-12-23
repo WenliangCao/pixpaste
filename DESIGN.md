@@ -4,8 +4,7 @@ Pixpaste is a quiet, precision-first macOS screenshot and screen-pinning instrum
 
 ## 1. Visual Language & Targets
 
-- **Primary target**: macOS desktop (Retina 1x / 2x / 3x, multi-display, macOS 14+ with native Liquid Glass on macOS 26+ and `NSVisualEffectView` fallback on macOS 14–15).
-- **Future targets**: Windows 11 (Acrylic / Mica) and Linux (opaque high-contrast surfaces) sharing the exact same semantic tokens and `src/ui/` layer.
+- **Primary target**: macOS desktop (Retina 1x / 2x / 3x, macOS 14+ with native Liquid Glass on macOS 26+ and `NSVisualEffectView` fallback on macOS 14–15).
 - **Character**: Restrained native precision tool. Compact desktop density, tabular monospace numerals for pixel dimensions and color codes, crisp 1pt hairlines, and high-visibility cyan-blue selection accent (`#0A84FF` / `#007AFF`) that reads cleanly over both bright documents and dark code editors.
 
 ## 2. Semantic Theme Tokens
@@ -154,4 +153,3 @@ Last run on 2026-12-22, macOS 27, one Retina display. The overlay and the permis
 - [x] Motion inventory and reduced motion on the running app. Of the mosaic toggle and the border of a pin only the end states were caught, not the 120ms between; the permission badge was not seen changing
 - [x] Mouse drag on the real overlay and on a real pin, and a double click that closes the pin
 - [x] The real save dialog: cancelled, and a PNG saved
-- [ ] Several displays

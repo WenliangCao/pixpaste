@@ -61,9 +61,3 @@ pgrep -fl 'Pixpaste.app/Contents/MacOS/Pixpaste'
 - 公证凭据存在钥匙串，配置名 `pixpaste`，由用户自己用 `xcrun notarytool store-credentials pixpaste` 存入。
 - 更新签名的私钥是 `~/.config/pixpaste/update.secret`，不得放进仓库，也不能丢：丢了以后，已安装的应用不再接受任何更新。
 - Release 说明不写「已知问题」。
-
-## 已知欠账
-
-修完一项删一项，不得新增：
-
-- `DESIGN.md` 第 9 节还有未勾选的项。

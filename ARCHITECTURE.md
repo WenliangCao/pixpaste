@@ -81,5 +81,4 @@ When capture begins, Pixpaste constructs a per-display detection context:
 ## 5. Future Extensibility (Phase 2+)
 
 - **Annotations / Drawing**: Add a vector annotation layer (`pixpaste-core::annotations`) drawn over the frozen picture in `src/screens/capture_overlay.rs` and composited into `RgbaImage` on export without altering the capture or pin pipeline.
-- **Cross-Platform (Windows / Linux)**: Implement `src/platform/windows/` (DXGI Desktop Duplication / Windows.Graphics.Capture + UI Automation) and `src/platform/linux/` (xdg-desktop-portal / Wayland screencopy) with the functions `src/platform/stub.rs` lists, reusing 100% of `pixpaste-core`, `src/ui/`, and `src/screens/`.
 - **OCR / Scrolling Capture / History**: Plug directly into `CaptureSession` output actions in `src/screens/capture_overlay.rs`.
