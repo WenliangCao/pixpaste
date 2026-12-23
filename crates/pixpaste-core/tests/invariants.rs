@@ -1,8 +1,10 @@
 //! Counterexample regressions & property tests for `pixpaste-core` invariants.
 
-use pixpaste_core::color::RgbColor;
+use pixpaste_core::color::{RgbColor, sample_pixel};
 use pixpaste_core::config::{AppConfig, ImageFormat};
-use pixpaste_core::detect::{CandidateSource, DetectionConfig, DisplayDetector, WindowCandidate};
+use pixpaste_core::detect::{
+    CandidateSource, DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat, WindowCandidate,
+};
 use pixpaste_core::geometry::{
     DisplayInfo, PixelRect, Point2f, Rect2f, Size2f, place_magnifier, place_size_badge,
     place_toolbar,
@@ -135,6 +137,32 @@ fn counterexample_crop_mosaic_and_cutout_handle_u32_overflow_without_panicking()
     assert!(RgbaImage::new(u32::MAX, u32::MAX, Vec::new()).is_err());
 }
 
+#[test]
+fn counterexample_draw_overlay_and_sampling_handle_overflow_without_panicking() {
+    assert!(RgbaImage::draw(u32::MAX, u32::MAX, |_, _| Ok(())).is_err());
+
+    let base = RgbaImage::new(4, 4, [1, 2, 3, 255].repeat(16)).unwrap();
+    let patch = RgbaImage::new(2, 2, [4, 5, 6, 255].repeat(4)).unwrap();
+    for (x, y) in [
+        (i64::MIN, i64::MIN),
+        (i64::MAX, i64::MAX),
+        (i64::MAX, i64::MIN),
+        (i64::MIN, i64::MAX),
+    ] {
+        assert_eq!(base.overlaid(&patch, x, y), base);
+    }
+
+    let data = [0_u8; 4];
+    let buffer = PixelBufferRef {
+        data: &data,
+        width: 2,
+        height: 2,
+        bytes_per_row: usize::MAX,
+        format: PixelFormat::Rgba8,
+    };
+    assert_eq!(sample_pixel(&buffer, 0, 1), None);
+}
+
 #[derive(Debug, Clone)]
 enum SelOp {
     Down(f64, f64, u32),
@@ -193,6 +221,12 @@ proptest! {
         prop_assert!(px.y.checked_add(px.height).is_some_and(|b| b <= ph));
         let intersects = local.intersect(d.local_bounds()).is_some();
         prop_assert_eq!(!px.is_empty(), intersects);
+        prop_assert_eq!(
+            d.local_rect_to_pixels(d.local_bounds()),
+            PixelRect::new(0, 0, pw, ph)
+        );
+        let (center_x, center_y) = d.local_point_to_pixel(Point2f::new(bw * 0.5, bh * 0.5));
+        prop_assert!(center_x < pw && center_y < ph);
     }
 
     /// Global <-> local point transforms are exact inverses (within float rounding) even for
@@ -392,7 +426,7 @@ proptest! {
                 bounds: Rect2f::new(w2_x, w2_y, w2_w, w2_h), layer: 0, alpha: 1.0,
             },
         ];
-        let detector = DisplayDetector::new(d, &windows, None);
+        let detector = DisplayDetector::new(d.clone(), &windows, None);
         let pos = Point2f::new(cx, cy);
         let cands = detector.query(pos, &[], None, DetectionConfig::default());
         prop_assert!(!cands.is_empty());
@@ -405,7 +439,191 @@ proptest! {
             prop_assert!(c.rect.contains(pos), "candidate {:?} does not contain {:?}", c.rect, pos);
         }
         // At most one Window candidate (frontmost unoccluded window wins).
-        let win_count = cands.iter().filter(|c| c.source == CandidateSource::Window).count();
-        prop_assert!(win_count <= 1);
+        let window_candidates: Vec<_> = cands
+            .iter()
+            .filter(|c| c.source == CandidateSource::Window)
+            .collect();
+        prop_assert!(window_candidates.len() <= 1);
+        let frontmost = windows.iter().find_map(|window| {
+            let local = d.global_to_local_rect(window.bounds)?;
+            (local.width >= 12.0 && local.height >= 12.0 && local.contains(pos)).then_some(local)
+        });
+        match frontmost {
+            Some(local) => {
+                prop_assert_eq!(window_candidates.len(), 1);
+                let expected = local.snap_to_pixel_grid(d.scale_factor);
+                prop_assert!(window_candidates[0].rect.approx_eq(expected, 1e-9));
+            }
+            None => prop_assert!(window_candidates.is_empty()),
+        }
+        let display_bounds = d.local_bounds();
+        for candidate in &cands {
+            prop_assert!(candidate.rect.left() >= display_bounds.left() - 1e-6);
+            prop_assert!(candidate.rect.top() >= display_bounds.top() - 1e-6);
+            prop_assert!(candidate.rect.right() <= display_bounds.right() + 1e-6);
+            prop_assert!(candidate.rect.bottom() <= display_bounds.bottom() + 1e-6);
+        }
+    }
+
+    /// `sample_pixel` honours declared dimensions, stride and truncation, even when the
+    /// row offset or pixel bounds are large enough to overflow `usize`.
+    #[test]
+    fn prop_sample_pixel_bounds_and_overflow(
+        width in 0u32..=32,
+        height in 0u32..=32,
+        x in 0u32..=40,
+        y in 0u32..=40,
+        bytes_per_row in prop_oneof![Just(usize::MAX), Just(usize::MAX - 3), 0usize..256],
+        len in 0usize..=128,
+        format in prop_oneof![
+            Just(PixelFormat::Bgra8),
+            Just(PixelFormat::Rgba8),
+            Just(PixelFormat::Argb8),
+        ],
+        seed in any::<u8>(),
+    ) {
+        let data: Vec<u8> = (0..len)
+            .map(|index| seed.wrapping_add((index as u8).wrapping_mul(17)))
+            .collect();
+        let buffer = PixelBufferRef {
+            data: &data,
+            width,
+            height,
+            bytes_per_row,
+            format,
+        };
+        let expected = if x >= width || y >= height {
+            None
+        } else {
+            (|| {
+                let offset = (y as usize)
+                    .checked_mul(bytes_per_row)?
+                    .checked_add((x as usize).checked_mul(4)?)?;
+                let pixel = data.get(offset..offset.checked_add(4)?)?;
+                Some(match format {
+                    PixelFormat::Bgra8 => RgbColor::new(pixel[2], pixel[1], pixel[0]),
+                    PixelFormat::Rgba8 => RgbColor::new(pixel[0], pixel[1], pixel[2]),
+                    PixelFormat::Argb8 => RgbColor::new(pixel[1], pixel[2], pixel[3]),
+                })
+            })()
+        };
+        prop_assert_eq!(sample_pixel(&buffer, x, y), expected);
+    }
+
+    /// `overlaid` clips any signed offset, preserves the base alpha, and never leaks the
+    /// opaque sentinel into logical pixels.
+    #[test]
+    fn prop_overlaid_clips_any_offset(
+        bw in 1u32..=8,
+        bh in 1u32..=8,
+        pw in 1u32..=8,
+        ph in 1u32..=8,
+        x in prop_oneof![Just(i64::MIN), Just(i64::MAX), -20i64..20],
+        y in prop_oneof![Just(i64::MIN), Just(i64::MAX), -20i64..20],
+        base_opaque in any::<bool>(),
+        patch_opaque in any::<bool>(),
+    ) {
+        let base_data: Vec<u8> = (0..bw * bh)
+            .flat_map(|index| {
+                let alpha = if base_opaque { 255 } else { (index % 251) as u8 };
+                [index as u8, (index * 3) as u8, (index * 7) as u8, alpha]
+            })
+            .collect();
+        let patch_data: Vec<u8> = (0..pw * ph)
+            .flat_map(|index| {
+                let alpha = if patch_opaque { 255 } else { (index % 249) as u8 };
+                [(index * 5) as u8, (index * 11) as u8, (index * 13) as u8, alpha]
+            })
+            .collect();
+        let base = RgbaImage::new(bw, bh, base_data).unwrap();
+        let patch = RgbaImage::new(pw, ph, patch_data).unwrap();
+        let overlaid = base.overlaid(&patch, x, y);
+
+        let mut expected = base.to_rgba_bytes();
+        let patch_bytes = patch.to_rgba_bytes();
+        let left = i128::from(x).max(0).min(i128::from(bw));
+        let right = (i128::from(x) + i128::from(pw)).clamp(0, i128::from(bw));
+        let top = i128::from(y).max(0).min(i128::from(bh));
+        let bottom = (i128::from(y) + i128::from(ph)).clamp(0, i128::from(bh));
+        for row in top..bottom {
+            for column in left..right {
+                let to = ((row as usize * bw as usize) + column as usize) * 4;
+                let from = (((row - i128::from(y)) as usize * pw as usize)
+                    + (column - i128::from(x)) as usize)
+                    * 4;
+                expected[to..to + 3].copy_from_slice(&patch_bytes[from..from + 3]);
+            }
+        }
+        prop_assert_eq!(overlaid.to_rgba_bytes(), expected);
+        prop_assert_eq!(overlaid.has_alpha(), base.has_alpha());
+    }
+
+    /// Every mosaic block is flat, opaque, within the source colors, and repeatable for a seed.
+    #[test]
+    fn prop_mosaic_blocks_are_uniform_opaque_and_repeatable(
+        width in 1u32..=24,
+        height in 1u32..=24,
+        area_x in 0u32..=32,
+        area_y in 0u32..=32,
+        area_w in 0u32..=32,
+        area_h in 0u32..=32,
+        block in 0u32..=12,
+        seed in any::<u64>(),
+        opaque in any::<bool>(),
+    ) {
+        let data: Vec<u8> = (0..width * height)
+            .flat_map(|index| {
+                let alpha = if opaque { 255 } else { (index % 250) as u8 };
+                [
+                    (index.wrapping_mul(37).wrapping_add(seed as u32)) as u8,
+                    (index.wrapping_mul(73).wrapping_add(11)) as u8,
+                    (index.wrapping_mul(19).wrapping_add(29)) as u8,
+                    alpha,
+                ]
+            })
+            .collect();
+        let source = RgbaImage::new(width, height, data).unwrap();
+        let area = PixelRect::new(area_x, area_y, area_w, area_h);
+        let valid = area_w > 0
+            && area_h > 0
+            && area_x.checked_add(area_w).is_some_and(|right| right <= width)
+            && area_y.checked_add(area_h).is_some_and(|bottom| bottom <= height);
+        let result = mosaic(&source, area, block, seed);
+        prop_assert_eq!(result.is_ok(), valid);
+        let Ok(out) = result else {
+            return Ok(());
+        };
+        prop_assert_eq!((out.width(), out.height()), (area_w, area_h));
+        prop_assert!(!out.has_alpha());
+        prop_assert!(out.to_rgba_bytes().as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+        prop_assert_eq!(&mosaic(&source, area, block, seed).unwrap(), &out);
+
+        let mut min = [255_u8; 3];
+        let mut max = [0_u8; 3];
+        for row in area_y..area_y + area_h {
+            for column in area_x..area_x + area_w {
+                let pixel = source.pixel(column, row).unwrap();
+                for (channel, (low, high)) in min.iter_mut().zip(max.iter_mut()).enumerate() {
+                    *low = (*low).min(pixel[channel]);
+                    *high = (*high).max(pixel[channel]);
+                }
+            }
+        }
+
+        let block = block.max(1) as usize;
+        for top in (0..area_h as usize).step_by(block) {
+            for left in (0..area_w as usize).step_by(block) {
+                let first = out.pixel(left as u32, top as u32).unwrap();
+                prop_assert!(first[..3]
+                    .iter()
+                    .zip(min.iter().zip(&max))
+                    .all(|(value, (low, high))| low <= value && value <= high));
+                for row in top..(top + block).min(area_h as usize) {
+                    for column in left..(left + block).min(area_w as usize) {
+                        prop_assert_eq!(out.pixel(column as u32, row as u32), Some(first));
+                    }
+                }
+            }
+        }
     }
 }

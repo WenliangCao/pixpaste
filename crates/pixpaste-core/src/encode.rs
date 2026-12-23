@@ -353,6 +353,7 @@ fn write_tiff(pixels: Pixels<'_>, dpi: f64) -> tiff::TiffResult<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     /// Flat areas, edges and noise, `strips` strips high and then some.
     fn picture(width: u32, strips: usize, opaque: bool) -> (Vec<u8>, u32) {
@@ -377,6 +378,27 @@ mod tests {
             })
             .collect();
         (data, height)
+    }
+
+    fn generated_picture(width: u32, height: u32, opaque: bool, seed: u64) -> Vec<u8> {
+        let mut state = seed;
+        let mut data = Vec::with_capacity(width as usize * height as usize * 4);
+        for y in 0..height {
+            for x in 0..width {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                let random = state.to_le_bytes();
+                let [red, green, blue] = match (x / 24 + y / 24 + seed as u32 % 5) % 4 {
+                    0 => [30, 40, 50],
+                    1 => [x as u8, y as u8, (x + y) as u8],
+                    _ => [random[0], random[1], random[2]],
+                };
+                let alpha = if opaque { 255 } else { (state >> 32) as u8 };
+                data.extend_from_slice(&[red, green, blue, alpha]);
+            }
+        }
+        data
     }
 
     /// Every size of the last byte of a strip, and both color types.
@@ -464,6 +486,72 @@ mod tests {
                 .unwrap();
             let file = jpeg(pixels, 144.0, quality).unwrap();
             assert!(decode(&file) == decode(&whole), "quality {quality}");
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(16))]
+        #[test]
+        fn png_tiff_and_jpeg_round_trip_across_sizes_and_strip_counts(
+            width in 1u32..=800,
+            height in 1u32..=450,
+            opaque in any::<bool>(),
+            quality in 60u8..=100,
+            seed in any::<u64>(),
+        ) {
+            let data = generated_picture(width, height, opaque, seed);
+            let pixels = Pixels {
+                data: &data,
+                width,
+                height,
+                opaque,
+            };
+            let expected = if opaque {
+                let mut rgb = vec![0; data.len() / 4 * 3];
+                strip_alpha(&data, &mut rgb);
+                rgb
+            } else {
+                data.clone()
+            };
+
+            let png_file = png(pixels, 144.0).unwrap();
+            let mut decoder = png::Decoder::new(Cursor::new(png_file));
+            decoder.ignore_checksums(false);
+            let mut reader = decoder.read_info().unwrap();
+            let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
+            reader.next_frame(&mut decoded).unwrap();
+            reader.finish().unwrap();
+            prop_assert_eq!(&decoded, &expected);
+
+            let tiff_file = tiff(pixels, 144.0).unwrap();
+            let mut decoder = tiff::decoder::Decoder::new(Cursor::new(tiff_file)).unwrap();
+            let tiff::decoder::DecodingResult::U8(decoded) = decoder.read_image().unwrap() else {
+                panic!("8-bit samples expected");
+            };
+            prop_assert_eq!(&decoded, &expected);
+
+            let jpeg_file = jpeg(pixels, 144.0, quality).unwrap();
+            let mut whole = Vec::new();
+            let mut encoder = jpeg_encoder::Encoder::new(&mut whole, quality);
+            encoder.set_density(jpeg_encoder::PixelDensity {
+                density: (144, 144),
+                unit: jpeg_encoder::PixelDensityUnit::Inches,
+            });
+            encoder
+                .encode(
+                    &data,
+                    width as u16,
+                    height as u16,
+                    jpeg_encoder::ColorType::Rgba,
+                )
+                .unwrap();
+            let decode = |file: &[u8]| {
+                let mut decoder = jpeg_decoder::Decoder::new(file);
+                let pixels = decoder.decode().unwrap();
+                let info = decoder.info().unwrap();
+                (pixels, info.width, info.height)
+            };
+            prop_assert_eq!(decode(&jpeg_file), decode(&whole));
         }
     }
 }

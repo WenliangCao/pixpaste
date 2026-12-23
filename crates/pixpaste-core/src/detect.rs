@@ -1063,6 +1063,90 @@ mod tests {
     }
 
     #[test]
+    fn detection_toggles_remove_only_their_own_sources() {
+        let (pixel_width, pixel_height) = (1280u32, 832u32);
+        let data = make_synthetic_ui_buffer(pixel_width, pixel_height);
+        let buffer = PixelBufferRef {
+            data: &data,
+            width: pixel_width,
+            height: pixel_height,
+            bytes_per_row: (pixel_width * 4) as usize,
+            format: PixelFormat::Bgra8,
+        };
+        let display = DisplayInfo {
+            id: 1,
+            name: "Main".into(),
+            bounds: Rect2f::new(0.0, 0.0, 640.0, 416.0),
+            scale_factor: 2.0,
+            pixel_width,
+            pixel_height,
+            is_primary: true,
+        };
+        let windows = [WindowCandidate {
+            id: 10,
+            owner_pid: 100,
+            owner_name: "App".into(),
+            title: String::new(),
+            bounds: Rect2f::new(50.0, 50.0, 400.0, 300.0),
+            layer: 0,
+            alpha: 1.0,
+        }];
+        let accessibility = [(Rect2f::new(130.0, 185.0, 30.0, 20.0), None)];
+        let index = Arc::new(VisualEdgeIndex::build(&buffer, display.scale_factor));
+        let detector = DisplayDetector::new(display, &windows, Some(index));
+        let cursor = Point2f::new(150.0, 195.0);
+        let query = |config| detector.query(cursor, &accessibility, Some(&buffer), config);
+        let sources = |candidates: &[DetectionCandidate]| {
+            candidates
+                .iter()
+                .map(|candidate| candidate.source)
+                .collect::<Vec<_>>()
+        };
+
+        let all = query(DetectionConfig::default());
+        assert!(sources(&all).contains(&CandidateSource::AccessibilityElement));
+        assert!(sources(&all).contains(&CandidateSource::VisualRegion));
+        assert!(sources(&all).contains(&CandidateSource::Window));
+        assert!(sources(&all).contains(&CandidateSource::Display));
+        for candidate in &all {
+            assert!(candidate.rect.contains(cursor), "{candidate:?}");
+            assert!(candidate.rect.left() >= 0.0 && candidate.rect.top() >= 0.0);
+            assert!(candidate.rect.right() <= 640.0 && candidate.rect.bottom() <= 416.0);
+        }
+
+        let no_windows = query(DetectionConfig {
+            detect_windows: false,
+            ..DetectionConfig::default()
+        });
+        assert!(!sources(&no_windows).contains(&CandidateSource::Window));
+        assert!(sources(&no_windows).contains(&CandidateSource::AccessibilityElement));
+        assert!(sources(&no_windows).contains(&CandidateSource::VisualRegion));
+
+        let no_accessibility = query(DetectionConfig {
+            detect_accessibility: false,
+            ..DetectionConfig::default()
+        });
+        assert!(!sources(&no_accessibility).contains(&CandidateSource::AccessibilityElement));
+        assert!(sources(&no_accessibility).contains(&CandidateSource::Window));
+        assert!(sources(&no_accessibility).contains(&CandidateSource::VisualRegion));
+
+        let no_visuals = query(DetectionConfig {
+            detect_visual_regions: false,
+            ..DetectionConfig::default()
+        });
+        assert!(!sources(&no_visuals).contains(&CandidateSource::VisualRegion));
+        assert!(sources(&no_visuals).contains(&CandidateSource::AccessibilityElement));
+        assert!(sources(&no_visuals).contains(&CandidateSource::Window));
+
+        let none = query(DetectionConfig {
+            detect_windows: false,
+            detect_accessibility: false,
+            detect_visual_regions: false,
+        });
+        assert_eq!(sources(&none), [CandidateSource::Display]);
+    }
+
+    #[test]
     fn occlusion_prefers_frontmost_window() {
         let display = DisplayInfo {
             id: 1,
