@@ -9,7 +9,6 @@ use std::hint::black_box;
 use std::sync::Arc;
 use std::time::Instant;
 
-use pixpaste_core::color::sample_magnifier_grid;
 use pixpaste_core::config::ImageFormat;
 use pixpaste_core::detect::{
     DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat, VisualEdgeIndex, WindowCandidate,
@@ -107,14 +106,6 @@ fn synthetic(w: u32, h: u32) {
                     .len()
             })
             .sum::<usize>()
-    });
-    time(&format!("magnifier x1000 {size}"), 60, || {
-        (0..1000)
-            .map(|i| {
-                let grid = sample_magnifier_grid(&pixels, w / 2 + i % 16, h / 2 + i % 16, 13, 9);
-                u64::from(black_box(grid).center_color.r)
-            })
-            .sum::<u64>()
     });
 }
 

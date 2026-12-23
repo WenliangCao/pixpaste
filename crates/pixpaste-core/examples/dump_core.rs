@@ -6,7 +6,6 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use pixpaste_core::color::sample_magnifier_grid;
 use pixpaste_core::detect::{
     CandidateSource, DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat,
     VisualEdgeIndex, WindowCandidate,
@@ -166,17 +165,6 @@ fn detection(o: &mut String, seed: u64) {
             let confidence = c.confidence.to_bits();
             let _ = writeln!(o, "candidate {source} {} {confidence}", rect(c.rect));
         }
-        let (x, y) = (d.below(w), d.below(h));
-        let loupe = sample_magnifier_grid(&frame.pixels(), x, y, 13, 9);
-        let c = loupe.center_color;
-        let mut seen = vec![c.r, c.g, c.b];
-        for c in loupe.pixels {
-            match c {
-                Some(c) => seen.extend([c.r, c.g, c.b]),
-                None => seen.push(1),
-            }
-        }
-        let _ = writeln!(o, "loupe {}", checksum(&seen));
     }
 }
 

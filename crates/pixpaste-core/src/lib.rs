@@ -18,7 +18,7 @@ pub mod pin;
 pub mod platform;
 pub mod selection;
 
-pub use color::{ColorFormat, MagnifierGrid, RgbColor};
+pub use color::{ColorFormat, RgbColor};
 pub use config::{AppConfig, ImageFormat, SaveBehavior};
 pub use detect::{
     CandidateSource, DetectionCandidate, DetectionConfig, DisplayDetector, PixelBufferRef,

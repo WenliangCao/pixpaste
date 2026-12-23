@@ -7,7 +7,6 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use pixpaste_core::color::sample_magnifier_grid;
 use pixpaste_core::detect::{
     DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat, VisualEdgeIndex, WindowCandidate,
 };
@@ -93,15 +92,6 @@ fn bench_resolution(label: &str, w: u32, h: u32, scale: f64) {
     }
     let query_us = t1.elapsed().as_secs_f64() * 1_000_000.0 / iters_query as f64;
 
-    // 3. Magnifier 13x9 pixel grid sampling (10,000 iterations)
-    let iters_loupe = 10_000;
-    let t2 = Instant::now();
-    for i in 0..iters_loupe {
-        let g = sample_magnifier_grid(&buf, (w / 2) + (i % 16), (h / 2) + (i % 16), 13, 9);
-        black_box(g.center_color);
-    }
-    let loupe_us = t2.elapsed().as_secs_f64() * 1_000_000.0 / iters_loupe as f64;
-
     let index_bytes = detector
         .visual_index
         .as_ref()
@@ -110,8 +100,7 @@ fn bench_resolution(label: &str, w: u32, h: u32, scale: f64) {
     println!(
         "{label} ({w}x{h} @{scale}x):\n  \
          VisualEdgeIndex::build : {build_ms:.2} ms (temp mem: {:.2} MiB)\n  \
-         Smart query (3-tier)   : {query_us:.1} µs ({found} candidates)\n  \
-         Magnifier 13x9 sample  : {loupe_us:.2} µs",
+         Smart query (3-tier)   : {query_us:.1} µs ({found} candidates)",
         index_bytes as f64 / (1024.0 * 1024.0)
     );
 }
