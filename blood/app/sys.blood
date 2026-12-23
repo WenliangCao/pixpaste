@@ -132,6 +132,7 @@ pub shareable extern service Fd {
     @objc("numberWithBool:") fn boolean(c: objc.ObjcClass, v: bool) -> Obj
     @objc_class("NSData") fn data_class() -> objc.ObjcClass
     @objc("dataWithBytes:length:") fn data(c: objc.ObjcClass, @ptr bytes: [u8], length: u64) -> Obj
+    @objc("writeToFile:atomically:") fn write_file(data: Obj, path: Obj, whole: bool) -> bool
     @objc_class("NSURL") fn url_class() -> objc.ObjcClass
     @objc("URLWithString:") fn url(c: objc.ObjcClass, s: Obj) -> Obj
     @objc("fileURLWithPath:isDirectory:") fn file_url(c: objc.ObjcClass, s: Obj, folder: bool) -> Obj

@@ -471,7 +471,7 @@ pub fn App.open_prompt(mut a: App) needs { Ui } {
         put(root, shield, 29.0, 29.0, 20.0, 20.0)
         let title = label("需要「屏幕录制」权限", TITLE_TEXT, SEMIBOLD, FOREGROUND)
         put(root, title, 68.0, 16.0, 370.0, 20.0)
-        let how = Ap.wrapping_label(Ap.field_class(), ns("在「系统设置 → 隐私与安全性 → 录屏与系统录音」中打开 Pixpaste，再点「重新打开」。"))
+        let how = Ap.wrapping_label(Ap.field_class(), ns("在「系统设置 → 隐私与安全性 → 录屏与系统录音」中打开 Pixpaste Blood，再点「重新打开」。"))
         Ap.set_font(how, font(12.0, REGULAR))
         Ap.set_text_color(how, MUTED.color())
         Ap.set_selectable(how, false)

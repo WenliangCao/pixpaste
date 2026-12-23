@@ -46,10 +46,10 @@ pub fn time_stamp() -> str needs { Rt, Fd } {
     text
 }
 
-pub fn write_picture(p: pix.Picture, path: str, format: pix.Format, scale: f64, quality: u32) needs { std.sys.Fs } fails { pix.PictureError } {
+pub fn write_picture(p: pix.Picture, path: str, format: pix.Format, scale: f64, quality: u32) needs { Fd } fails { pix.PictureError } {
     let bytes = p.encode(format, scale, quality)?
-    try { std.sys.Fs.write(path, bytes)? } catch {
-        std.sys.IoError { .. } => fail pix.PictureError { reason: "无法写入 $path" }
+    if !Fd.write_file(Fd.data(Fd.data_class(), bytes, bytes.len()), ns(path), true) {
+        fail pix.PictureError { reason: "无法写入 $path" }
     }
 }
 
