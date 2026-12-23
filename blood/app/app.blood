@@ -339,15 +339,18 @@ priv fn App.finish(mut a: App, i: u64, tool: i64) needs { Ui } {
     let what = if tool == TOOL_COPY { "复制" } else if tool == TOOL_PIN { "贴图" } else { "保存" }
     try {
         let picture = a.shown[i].taken(a.windows)?
-        if tool == TOOL_COPY {
-            copy_picture(picture, scale)?
+        if tool == TOOL_SAVE {
+            // The panel to save with takes long to open.
+            a.end_capture()
+            a.save(move picture, scale)
         } else if tool == TOOL_PIN {
             a.pins.push(Pin.open(move picture, to_screen(global, primary_height()), scale, a.config.pin_shadow, a.classes))
             a.refresh_menu()
+            a.end_capture()
         } else {
-            a.save(move picture, scale)
+            copy_picture(picture, scale)?
+            a.end_capture()
         }
-        a.end_capture()
     } catch {
         pix.PictureError { reason } => {
             a.end_capture()

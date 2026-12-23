@@ -63,7 +63,7 @@ priv fn tool(delegate: Obj, svg: str, title: str, key: str, tag: i64, primary: b
         if !key.is_empty() { Fd.append_rich(whole, rich("  $key", 12.0, REGULAR, quiet)) }
         Ap.set_rich_title(b, whole)
     }
-    Ap.set_image(b, .Some(icon(svg, 16.0)))
+    Ap.set_image(b, .Some(if primary { icon_in(svg, 16.0, "#fff") } else { icon(svg, 16.0) }))
     Ap.set_image_position(b, if title.is_empty() { 1 } else { 2 })
     Ap.set_image_hugs(b, true)
     Ap.set_tint(b, text)

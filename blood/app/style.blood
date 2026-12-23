@@ -86,10 +86,20 @@ pub fn text_style(font: Obj, color: Option<Obj>) -> Obj needs { Fd } {
 
 /// An icon that takes the color of the text beside it.
 pub fn icon(svg: str, side: f64) -> Obj needs { Rt, Ap, Fd } {
+    let image = picture_icon(svg, side)
+    Ap.set_template(image, true)
+    image
+}
+
+/// An icon in a color of its own.
+pub fn icon_in(svg: str, side: f64, color: str) -> Obj needs { Rt, Ap, Fd } {
+    picture_icon(svg.replace("currentColor", color), side)
+}
+
+priv fn picture_icon(svg: str, side: f64) -> Obj needs { Rt, Ap, Fd } {
     let data = Fd.data(Fd.data_class(), std.bytes.of_str(svg), svg.len())
     let image = Ap.init_image(Rt.alloc(Ap.image_class()), data)
     Ap.set_image_size(image, objc.CgSize { width: side, height: side })
-    Ap.set_template(image, true)
     Fd.autorelease(image)
 }
 
