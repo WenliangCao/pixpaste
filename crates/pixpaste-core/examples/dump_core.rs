@@ -297,7 +297,11 @@ fn pictures(o: &mut String, seed: u64) -> Result<(), String> {
     let w = 300 + d.below(400);
     let h = 300 + d.below(400);
     let frame = Frame::scramble(d, w, h);
-    let shot = RgbaImage::from_bgra(w, h, frame.data)?;
+    let mut rgba = frame.data;
+    for p in rgba.as_chunks_mut::<4>().0 {
+        p.swap(0, 2);
+    }
+    let shot = RgbaImage::new(w, h, rgba)?;
     picture(o, "bgra", &shot);
     let x = d.below(w / 2);
     let y = d.below(h / 2);

@@ -2056,6 +2056,7 @@ dependencies = [
 name = "nsh-app-pixpaste"
 version = "0.2.1"
 dependencies = [
+ "apple-cf",
  "axuielement",
  "block2",
  "chrono",

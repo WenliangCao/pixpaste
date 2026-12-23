@@ -5,13 +5,14 @@
 //! where its compression may start afresh.
 
 use std::io::{Cursor, Write};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tiff::encoder::compression::{CompressionAlgorithm, Lzw};
 use tiff::encoder::{Compression, Rational, TiffEncoder};
 use tiff::tags::{
     CompressionMethod, ExtraSamples, PhotometricInterpretation, ResolutionUnit, SampleFormat, Tag,
 };
+
+use crate::parallel::on_all_cores;
 
 /// Rows of straight RGBA pixels. When `opaque`, the alpha is not to be read.
 #[derive(Clone, Copy)]
@@ -46,32 +47,6 @@ impl<'a> Pixels<'a> {
     }
 }
 
-/// Does `job` for every one of `items`, on as many cores as there are, in their order.
-fn on_all_cores<I: Sync, T: Send>(items: &[I], job: impl Fn(&I) -> T + Sync) -> Vec<T> {
-    let next = AtomicUsize::new(0);
-    // Cores differ in speed, so each takes another item when it is done with one.
-    let work = || {
-        std::iter::from_fn(|| {
-            let i = next.fetch_add(1, Ordering::Relaxed);
-            items.get(i).map(|item| (i, job(item)))
-        })
-        .collect::<Vec<_>>()
-    };
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    let mut done = std::thread::scope(|scope| {
-        let others: Vec<_> = (1..cores.min(items.len()))
-            .map(|_| scope.spawn(work))
-            .collect();
-        let mut done = work();
-        for other in others {
-            done.extend(other.join().expect("an encoding thread panicked"));
-        }
-        done
-    });
-    done.sort_unstable_by_key(|(i, _)| *i);
-    done.into_iter().map(|(_, result)| result).collect()
-}
-
 /// `rgba` without its alpha.
 pub fn strip_alpha(rgba: &[u8], rgb: &mut [u8]) {
     for (to, from) in rgb
@@ -91,7 +66,7 @@ pub fn png(pixels: Pixels<'_>, dpi: f64) -> Result<Vec<u8>, String> {
         .into_iter()
         .enumerate()
         .collect();
-    let parts = on_all_cores(&strips, |(i, strip)| png_strip(*strip, *i == 0))
+    let parts = on_all_cores(strips.iter(), |(i, strip)| png_strip(*strip, *i == 0))
         .into_iter()
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
@@ -271,7 +246,7 @@ pub fn jpeg(pixels: Pixels<'_>, dpi: f64, quality: u8) -> Result<Vec<u8>, String
             .map_err(|e| e.to_string())?;
         Ok(out)
     };
-    let parts = on_all_cores(&strips, encode)
+    let parts = on_all_cores(strips.iter(), encode)
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
 
@@ -317,7 +292,7 @@ pub fn tiff(pixels: Pixels<'_>, dpi: f64) -> Result<Vec<u8>, String> {
 
 fn write_tiff(pixels: Pixels<'_>, dpi: f64) -> tiff::TiffResult<Vec<u8>> {
     let rows = pixels.strip_rows(1);
-    let strips = on_all_cores(&pixels.strips(rows), |strip| {
+    let strips = on_all_cores(pixels.strips(rows).into_iter(), |strip| {
         let mut out = Vec::with_capacity(strip.data.len() / 2);
         if strip.opaque {
             let mut rgb = vec![0; strip.data.len() / 4 * 3];

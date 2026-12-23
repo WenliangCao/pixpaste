@@ -123,16 +123,11 @@ fn real(name: &str, w: u32, h: u32, data: &[u8]) -> Result<(), String> {
     time(&format!("edges {name}"), 60, || {
         VisualEdgeIndex::build(&pixels, 2.0).memory_bytes()
     });
-    let mut took = Vec::new();
-    for _ in 0..60 {
-        let copy = data.to_vec();
-        let start = Instant::now();
-        let image = RgbaImage::from_bgra(w, h, copy)?;
-        took.push(start.elapsed().as_nanos() as f64 / 1000.0);
-        black_box(image);
+    let mut rgba = data.to_vec();
+    for p in rgba.as_chunks_mut::<4>().0 {
+        p.swap(0, 2);
     }
-    report(&format!("bgra-to-rgba {name}"), took);
-    let shot = RgbaImage::from_bgra(w, h, data.to_vec())?;
+    let shot = RgbaImage::new(w, h, rgba)?;
     let area = PixelRect::new(w / 8, h / 8, 1600, 1200);
     time(&format!("crop {name}"), 60, || shot.crop(area));
     let part = shot.crop(area)?;

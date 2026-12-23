@@ -8,6 +8,7 @@
 
 use std::sync::mpsc;
 
+use apple_cf::cg::CGContext;
 use core_graphics::display::{CGDisplay, kCGNullDirectDisplayID};
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 use pixpaste_core::{DisplayInfo, Rect2f, RgbaImage};
@@ -140,13 +141,29 @@ impl Frozen {
     pub fn into_displays(self) -> Result<Vec<CapturedDisplay>, String> {
         at_once(self.0.into_iter().map(|(info, image)| {
             move || {
-                // The order they are in already, which is the quickest to read.
-                let pixels = image.bgra_data().map_err(|e| e.to_string())?;
-                let image = RgbaImage::from_bgra(info.pixel_width, info.pixel_height, pixels)?;
+                let image = read_pixels(&image)?;
                 Ok(CapturedDisplay::new(info, image))
             }
         }))
     }
+}
+
+/// The pixels of `image` in sRGB. Core Graphics converts the colors on the core that asks,
+/// which takes one core 15 ms or more for a display, so all of them ask, each for a strip.
+fn read_pixels(image: &CGImage) -> Result<RgbaImage, String> {
+    let (width, height) = (image.width(), image.height());
+    RgbaImage::draw(width as u32, height as u32, |first, strip| {
+        let rows = strip.len() / (width * 4);
+        let context = CGContext::new_premultiplied_last(width, rows).map_err(|e| e.to_string())?;
+        // Its origin is the bottom left corner. What lies outside is not converted.
+        let below = height - first as usize - rows;
+        context.draw_image(0.0, -(below as f64), width as f64, height as f64, image);
+        let drawn = context
+            .snapshot_to_image()
+            .ok_or("Core Graphics did not draw the picture")?;
+        drawn.rgba_data_into(strip).map_err(|e| e.to_string())?;
+        Ok(())
+    })
 }
 
 pub fn freeze_displays() -> Result<Frozen, String> {

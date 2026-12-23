@@ -13,6 +13,7 @@ pub mod geometry;
 pub mod image;
 pub mod mosaic;
 pub mod overlay;
+pub mod parallel;
 pub mod pin;
 pub mod platform;
 pub mod selection;

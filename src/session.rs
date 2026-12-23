@@ -150,8 +150,8 @@ pub struct PinImageData {
 }
 
 impl CaptureSession {
-    /// Freezes every display. With `visual_regions`, their edge indexes are built in the
-    /// background, so the overlay shows without waiting for them.
+    /// Freezes every display. With `visual_regions`, their edge indexes are built too, in
+    /// half a millisecond, so the first frame already suggests what is under the pointer.
     pub fn capture(visual_regions: bool) -> Result<Self, String> {
         let started = Instant::now();
         let frozen = platform::freeze_displays()?;
@@ -174,10 +174,7 @@ impl CaptureSession {
         let session = Self::new(displays?, windows);
         if visual_regions {
             for display in &session.displays {
-                let display = Arc::clone(display);
-                spawn_worker("pixpaste-edges", move || {
-                    display.build_visual_index();
-                });
+                display.build_visual_index();
             }
         }
         log::info!(
@@ -196,13 +193,6 @@ impl CaptureSession {
             displays: displays.into_iter().map(Arc::new).collect(),
             windows: windows.into(),
         }
-    }
-}
-
-/// Runs `job` on a thread of its own. Without it, less is suggested to select, no more.
-fn spawn_worker(name: &str, job: impl FnOnce() + Send + 'static) {
-    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(job) {
-        log::warn!("{name} did not start: {e}");
     }
 }
 
