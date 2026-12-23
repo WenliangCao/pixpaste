@@ -96,14 +96,14 @@ pub fn sample_pixel(buf: &PixelBufferRef<'_>, x: u32, y: u32) -> Option<RgbColor
     if x >= buf.width || y >= buf.height {
         return None;
     }
-    let off = y as usize * buf.bytes_per_row + x as usize * 4;
-    if off + 3 >= buf.data.len() {
-        return None;
-    }
+    let off = (y as usize)
+        .checked_mul(buf.bytes_per_row)?
+        .checked_add((x as usize).checked_mul(4)?)?;
+    let pixel = buf.data.get(off..off.checked_add(4)?)?;
     let (r, g, b) = match buf.format {
-        PixelFormat::Bgra8 => (buf.data[off + 2], buf.data[off + 1], buf.data[off]),
-        PixelFormat::Rgba8 => (buf.data[off], buf.data[off + 1], buf.data[off + 2]),
-        PixelFormat::Argb8 => (buf.data[off + 1], buf.data[off + 2], buf.data[off + 3]),
+        PixelFormat::Bgra8 => (pixel[2], pixel[1], pixel[0]),
+        PixelFormat::Rgba8 => (pixel[0], pixel[1], pixel[2]),
+        PixelFormat::Argb8 => (pixel[1], pixel[2], pixel[3]),
     };
     Some(RgbColor::new(r, g, b))
 }

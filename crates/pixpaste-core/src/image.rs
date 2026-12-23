@@ -96,9 +96,12 @@ impl RgbaImage {
         draw: impl Fn(u32, &mut [u8]) -> Result<(), String> + Sync,
     ) -> Result<Self, String> {
         const STRIP_BYTES: usize = 1024 * 1024;
-        let stride = width as usize * 4;
-        let mut pixels = vec![0; stride * height as usize];
-        validate_len(width, height, pixels.len())?;
+        let len = checked_image_len(width, height)?;
+        if len == 0 {
+            return Err(format!("a {width}x{height} image takes 0 bytes, not 0"));
+        }
+        let stride = len / height as usize;
+        let mut pixels = vec![0; len];
         let rows = STRIP_BYTES.div_ceil(stride);
         let strips = pixels.chunks_mut(rows * stride).enumerate();
         let opaque = on_all_cores(strips, |(i, strip)| {
@@ -211,8 +214,11 @@ impl RgbaImage {
     /// which may lie outside. The alpha stays `self`'s, so clear corners stay clear.
     pub fn overlaid(&self, patch: &Self, x: i64, y: i64) -> Self {
         let mut pixels = self.pixels.as_ref().clone();
-        let columns = x.max(0)..(x + i64::from(patch.width)).min(i64::from(self.width));
-        for row in y.max(0)..(y + i64::from(patch.height)).min(i64::from(self.height)) {
+        let width = i64::from(self.width);
+        let height = i64::from(self.height);
+        let columns = x.clamp(0, width)..x.saturating_add(i64::from(patch.width)).clamp(0, width);
+        let rows = y.clamp(0, height)..y.saturating_add(i64::from(patch.height)).clamp(0, height);
+        for row in rows {
             for column in columns.clone() {
                 let to = (row as usize * self.width as usize + column as usize) * 4;
                 let from = ((row - y) as usize * patch.width as usize + (column - x) as usize) * 4;
@@ -401,16 +407,20 @@ impl RgbaImage {
 }
 
 fn validate_len(width: u32, height: u32, len: usize) -> Result<(), String> {
-    let expected = (width as usize)
-        .checked_mul(height as usize)
-        .and_then(|n| n.checked_mul(4))
-        .ok_or_else(|| format!("a {width}x{height} image overflows memory size"))?;
+    let expected = checked_image_len(width, height)?;
     if expected == 0 || len != expected {
         return Err(format!(
             "a {width}x{height} image takes {expected} bytes, not {len}"
         ));
     }
     Ok(())
+}
+
+fn checked_image_len(width: u32, height: u32) -> Result<usize, String> {
+    (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or_else(|| format!("a {width}x{height} image overflows memory size"))
 }
 
 fn is_opaque(pixels: &[u8]) -> bool {
