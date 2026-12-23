@@ -1,7 +1,6 @@
-//! Owned sRGB pixels of a capture: cropping and PNG / JPEG / TIFF encoding.
+//! Owned sRGB pixels of a capture: cropping and saving.
 
 use std::fmt;
-use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -9,6 +8,7 @@ use base64::prelude::*;
 
 use crate::config::ImageFormat;
 use crate::detect::{PixelBufferRef, PixelFormat};
+use crate::encode::{self, Pixels};
 use crate::geometry::PixelRect;
 
 /// Sentinel alpha placed at byte 3 of an opaque image's backing buffer so NSH 0.10.1
@@ -285,7 +285,7 @@ impl RgbaImage {
         }
     }
 
-    /// Copies the pixels of `rect`, which must lie inside the image.
+    /// The pixels of `rect`, which must lie inside the image. Taking all of them copies none.
     pub fn crop(&self, rect: PixelRect) -> Result<Self, String> {
         if rect.is_empty() {
             return Err("cannot crop an empty rectangle".to_owned());
@@ -304,6 +304,9 @@ impl RgbaImage {
                 "crop to ({right}, {bottom}) is outside the {}x{} image",
                 self.width, self.height
             ));
+        }
+        if (rect.width, rect.height) == (self.width, self.height) {
+            return Ok(self.clone());
         }
         let stride = self.width as usize * 4;
         let (from, len) = (rect.x as usize * 4, rect.width as usize * 4);
@@ -340,10 +343,22 @@ impl RgbaImage {
         jpeg_quality: u8,
     ) -> Result<Vec<u8>, String> {
         let dpi = 72.0 * scale_factor.max(1.0);
+        let quality = jpeg_quality.clamp(60, 100);
+        let pixels = Pixels {
+            data: &self.pixels,
+            width: self.width,
+            height: self.height,
+            opaque: self.opaque,
+        };
         match format {
-            ImageFormat::Png => self.encode_png(dpi).map_err(|e| e.to_string()),
-            ImageFormat::Jpeg => self.encode_jpeg(dpi, jpeg_quality.clamp(60, 100)),
-            ImageFormat::Tiff => self.encode_tiff(dpi).map_err(|e| e.to_string()),
+            ImageFormat::Png => encode::png(pixels, dpi),
+            ImageFormat::Jpeg if self.opaque => encode::jpeg(pixels, dpi, quality),
+            ImageFormat::Jpeg => {
+                // Clear corners turn white.
+                let data = &self.over_white();
+                encode::jpeg(Pixels { data, ..pixels }, dpi, quality)
+            }
+            ImageFormat::Tiff => encode::tiff(pixels, dpi),
         }
     }
 
@@ -371,125 +386,16 @@ impl RgbaImage {
         Ok(uri)
     }
 
-    /// The color channels alone, composited over white when the image has alpha.
-    fn rgb(&self) -> Vec<u8> {
-        let mut out = vec![0u8; self.width as usize * self.height as usize * 3];
-        if self.opaque {
-            strip_alpha_opaque(&self.pixels, &mut out);
-        } else {
-            let over_white = |c: u8, a: u8| {
-                let (c, a) = (u32::from(c), u32::from(a));
-                ((c * a + 255 * (255 - a) + 127) / 255) as u8
-            };
-            for (dst, src) in out
-                .as_chunks_mut::<3>()
-                .0
-                .iter_mut()
-                .zip(self.pixels.as_chunks::<4>().0.iter())
-            {
-                dst[0] = over_white(src[0], src[3]);
-                dst[1] = over_white(src[1], src[3]);
-                dst[2] = over_white(src[2], src[3]);
+    /// `self` over white, for a format without alpha.
+    fn over_white(&self) -> Vec<u8> {
+        let mut out = self.pixels.as_ref().clone();
+        for p in out.as_chunks_mut::<4>().0 {
+            let alpha = u32::from(p[3]);
+            for c in &mut p[..3] {
+                *c = ((u32::from(*c) * alpha + 255 * (255 - alpha) + 127) / 255) as u8;
             }
         }
         out
-    }
-
-    fn encode_png(&self, dpi: f64) -> Result<Vec<u8>, png::EncodingError> {
-        let per_meter = (dpi / 0.0254).round() as u32;
-        let mut out = Vec::new();
-        let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
-        encoder.set_color(if self.opaque {
-            png::ColorType::Rgb
-        } else {
-            png::ColorType::Rgba
-        });
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::Fast);
-        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-        encoder.set_pixel_dims(Some(png::PixelDimensions {
-            xppu: per_meter,
-            yppu: per_meter,
-            unit: png::Unit::Meter,
-        }));
-        let mut writer = encoder.write_header()?;
-        if self.opaque {
-            // Stream RGB rows through one L1-sized row buffer instead of allocating a
-            // full-frame W*H*3 intermediate Vec.
-            let mut row_rgb = vec![0u8; self.width as usize * 3];
-            {
-                let mut stream = writer.stream_writer()?;
-                for row_rgba in self.pixels.chunks_exact(self.width as usize * 4) {
-                    strip_alpha_opaque(row_rgba, &mut row_rgb);
-                    stream.write_all(&row_rgb)?;
-                }
-                stream.finish()?;
-            }
-            writer.finish()?;
-        } else {
-            writer.write_image_data(&self.pixels)?;
-            writer.finish()?;
-        }
-        Ok(out)
-    }
-
-    fn encode_jpeg(&self, dpi: f64, quality: u8) -> Result<Vec<u8>, String> {
-        let side =
-            |v: u32| u16::try_from(v).map_err(|_| format!("JPEG cannot hold a side of {v} pixels"));
-        let density = dpi.round() as u16;
-        let mut out = Vec::new();
-        let mut encoder = jpeg_encoder::Encoder::new(&mut out, quality);
-        encoder.set_density(jpeg_encoder::PixelDensity {
-            density: (density, density),
-            unit: jpeg_encoder::PixelDensityUnit::Inches,
-        });
-        if self.opaque {
-            // Read directly from the RGBA buffer, ignoring byte 3 with zero intermediate copy.
-            encoder
-                .encode(
-                    &self.pixels,
-                    side(self.width)?,
-                    side(self.height)?,
-                    jpeg_encoder::ColorType::Rgba,
-                )
-                .map_err(|e| e.to_string())?;
-        } else {
-            // JPEG has no alpha: clear corners turn white.
-            encoder
-                .encode(
-                    &self.rgb(),
-                    side(self.width)?,
-                    side(self.height)?,
-                    jpeg_encoder::ColorType::Rgb,
-                )
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(out)
-    }
-
-    fn encode_tiff(&self, dpi: f64) -> tiff::TiffResult<Vec<u8>> {
-        use tiff::encoder::{Compression, Rational, TiffEncoder, colortype};
-        use tiff::tags::{ExtraSamples, ResolutionUnit};
-
-        let mut out = std::io::Cursor::new(Vec::new());
-        let mut encoder = TiffEncoder::new(&mut out)?.with_compression(Compression::Lzw);
-        let mut image = encoder.new_image::<colortype::RGB8>(self.width, self.height)?;
-        image.resolution(
-            ResolutionUnit::Inch,
-            Rational {
-                n: dpi.round() as u32,
-                d: 1,
-            },
-        );
-        if self.opaque {
-            image.write_data(&self.rgb())?;
-        } else {
-            // RGB plus one unassociated alpha sample: RGBA8 alone does not say what its
-            // fourth sample is.
-            image.extra_samples(&[ExtraSamples::UnassociatedAlpha])?;
-            image.write_data(&self.pixels)?;
-        }
-        Ok(out.into_inner())
     }
 }
 
@@ -516,20 +422,6 @@ fn swap_bgra_rgba(slice: &mut [u8]) -> bool {
     opaque
 }
 
-#[inline]
-fn strip_alpha_opaque(rgba: &[u8], rgb: &mut [u8]) {
-    for (dst, src) in rgb
-        .as_chunks_mut::<3>()
-        .0
-        .iter_mut()
-        .zip(rgba.as_chunks::<4>().0)
-    {
-        dst[0] = src[0];
-        dst[1] = src[1];
-        dst[2] = src[2];
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,6 +443,12 @@ mod tests {
         alone[..4].copy_from_slice(&[0, 0, 0, 0]);
         alone[4..8].copy_from_slice(&[0, 0, 100, 128]);
         (frozen, RgbaImage::from_premultiplied(6, 6, alone).unwrap())
+    }
+
+    fn rgb(image: &RgbaImage) -> Vec<u8> {
+        let mut out = vec![0; image.pixels.len() / 4 * 3];
+        encode::strip_alpha(&image.pixels, &mut out);
+        out
     }
 
     fn pixel(image: &RgbaImage, x: u32, y: u32) -> [u8; 4] {
@@ -723,7 +621,8 @@ mod tests {
         };
         assert_eq!(decoded, cut.to_rgba_bytes());
 
-        assert_eq!(cut.rgb()[..6], [255, 255, 255, 127, 127, 227]);
+        assert_eq!(cut.over_white()[..3], [255; 3]);
+        assert_eq!(cut.over_white()[4..7], [127, 127, 227]);
         assert!(cut.encode(ImageFormat::Jpeg, 2.0, 92).is_ok());
     }
 
@@ -766,7 +665,7 @@ mod tests {
         assert_eq!(reader.info().color_type, png::ColorType::Rgb);
         let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut decoded).unwrap();
-        assert_eq!(decoded, image.rgb());
+        assert_eq!(decoded, rgb(&image));
         assert!(reader.info().srgb.is_some());
         // 144 DPI in pixels per meter.
         assert_eq!(reader.info().pixel_dims.unwrap().xppu, 5669);
@@ -781,7 +680,7 @@ mod tests {
         let tiff::decoder::DecodingResult::U8(decoded) = decoder.read_image().unwrap() else {
             panic!("8-bit samples expected");
         };
-        assert_eq!(decoded, image.rgb());
+        assert_eq!(decoded, rgb(&image));
 
         let jpeg = image.encode(ImageFormat::Jpeg, 2.0, 92).unwrap();
         assert!(jpeg.starts_with(&[0xFF, 0xD8, 0xFF]));

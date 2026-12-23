@@ -8,6 +8,7 @@
 pub mod color;
 pub mod config;
 pub mod detect;
+mod encode;
 pub mod geometry;
 pub mod image;
 pub mod mosaic;
