@@ -8,15 +8,17 @@
 pub mod color;
 pub mod config;
 pub mod detect;
+mod encode;
 pub mod geometry;
 pub mod image;
 pub mod mosaic;
 pub mod overlay;
+pub mod parallel;
 pub mod pin;
 pub mod platform;
 pub mod selection;
 
-pub use color::{ColorFormat, MagnifierGrid, RgbColor};
+pub use color::{ColorFormat, RgbColor};
 pub use config::{AppConfig, ImageFormat, SaveBehavior};
 pub use detect::{
     CandidateSource, DetectionCandidate, DetectionConfig, DisplayDetector, PixelBufferRef,

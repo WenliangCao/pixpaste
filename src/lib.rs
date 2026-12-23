@@ -46,7 +46,9 @@ pub fn App() -> impl IntoElement {
 
     platform::disable_window_animations();
     let store = AppStore::new();
+    // First, so that the shortcut works while the system looks up the permissions.
     store.register_configured_shortcut();
+    store.refresh_permissions();
     if store.permissions.with_untracked(|p| p.screen_recording) {
         std::thread::spawn(platform::prepare_capture);
     }
@@ -160,6 +162,7 @@ pub fn App() -> impl IntoElement {
 #[component]
 pub fn SettingsPreview() -> impl IntoElement {
     let store = AppStore::new();
+    store.refresh_permissions();
     let mut attrs = WindowAttributes::default();
     attrs.resizable = Some(false);
     attrs.maximizable = Some(false);

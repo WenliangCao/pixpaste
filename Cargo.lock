@@ -1791,6 +1791,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
+
+[[package]]
 name = "jpeg-encoder"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2048,8 +2054,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-app-pixpaste"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
+ "apple-cf",
  "axuielement",
  "block2",
  "chrono",
@@ -2705,9 +2712,10 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pixpaste-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
+ "jpeg-decoder",
  "jpeg-encoder",
  "png",
  "proptest",

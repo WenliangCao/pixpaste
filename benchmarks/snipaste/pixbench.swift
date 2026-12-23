@@ -31,7 +31,25 @@ func note(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
 struct Target {
     let name, bundle, path: String
     let hotkey: CGKeyCode
+    /// Started as a child of this program instead of through LaunchServices: it has this
+    /// program's permissions, and an installed copy that the user runs stays as it is.
+    var binary: String? = nil
     let config: (URL) throws -> Void
+}
+
+/// The settings both versions of Pixpaste run with.
+func pixpasteConfig(_ home: URL) -> [String: Any] {
+    ["version": 1, "capture_shortcut": "cmd+2", "image_format": "png", "save_behavior": "quick_save",
+     "save_directory": home.appendingPathComponent("shots").path, "auto_check_updates": false]
+}
+let repository = URL(fileURLWithPath: #filePath).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+
+func writePixpasteConfig(_ home: URL) throws {
+    let dir = home.appendingPathComponent("Library/Application Support/io.pixpaste.app")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let raw = String(data: try JSONSerialization.data(withJSONObject: pixpasteConfig(home)), encoding: .utf8)!
+    let line = try JSONSerialization.data(withJSONObject: ["set", "pixpaste.config.v1", raw])
+    try (line + Data("\n".utf8)).write(to: dir.appendingPathComponent("storage.log"))
 }
 
 /// Both apps read their settings below `HOME`, so a run gets a home of its own and never
@@ -39,17 +57,24 @@ struct Target {
 let targets: [String: Target] = [
     "pixpaste": Target(
         name: "pixpaste", bundle: "io.pixpaste.app", path: "/Applications/Pixpaste.app", hotkey: 19,
+        config: writePixpasteConfig),
+    // The installed release again, and its rewrite in Blood, side by side with the user's own.
+    "rust": Target(
+        name: "rust", bundle: "io.pixpaste.app", path: "/Applications/Pixpaste.app", hotkey: 19,
+        binary: "/Applications/Pixpaste.app/Contents/MacOS/Pixpaste", config: writePixpasteConfig),
+    // What `nsh package` built last, or another binary to try.
+    "built": Target(
+        name: "built", bundle: "io.pixpaste.app", path: repository + "/.nsh/out/Pixpaste.app", hotkey: 19,
+        binary: ProcessInfo.processInfo.environment["PIXPASTE_BINARY"]
+            ?? repository + "/.nsh/out/Pixpaste.app/Contents/MacOS/Pixpaste",
+        config: writePixpasteConfig),
+    "blood": Target(
+        name: "blood", bundle: "io.pixpaste.blood", path: repository + "/blood/build/Pixpaste Blood.app", hotkey: 19,
+        binary: repository + "/blood/build/Pixpaste Blood.app/Contents/MacOS/PixpasteBlood",
         config: { home in
-            let dir = home.appendingPathComponent("Library/Application Support/io.pixpaste.app")
+            let dir = home.appendingPathComponent("Library/Application Support/io.pixpaste.blood")
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let shots = home.appendingPathComponent("shots").path
-            let cfg: [String: Any] = [
-                "version": 1, "capture_shortcut": "cmd+2", "image_format": "png",
-                "save_behavior": "quick_save", "save_directory": shots,
-            ]
-            let raw = String(data: try JSONSerialization.data(withJSONObject: cfg), encoding: .utf8)!
-            let line = try JSONSerialization.data(withJSONObject: ["set", "pixpaste.config.v1", raw])
-            try (line + Data("\n".utf8)).write(to: dir.appendingPathComponent("storage.log"))
+            try JSONSerialization.data(withJSONObject: pixpasteConfig(home)).write(to: dir.appendingPathComponent("config.json"))
         }),
     "snipaste": Target(
         name: "snipaste", bundle: "com.Snipaste", path: "/Applications/Snipaste.app", hotkey: 18,
@@ -461,14 +486,28 @@ final class Eye: NSObject, SCStreamOutput {
 
 struct Failure: Error, CustomStringConvertible { let description: String }
 
+/// Where the pid of a target started as a child is noted for the next run of this program.
+func pidFile(_ t: Target) -> URL { URL(fileURLWithPath: NSTemporaryDirectory() + "pixbench-\(t.name).pid") }
+
 func running(_ t: Target) -> pid_t? {
-    NSRunningApplication.runningApplications(withBundleIdentifier: t.bundle).first { !$0.isTerminated }?.processIdentifier
+    if t.binary != nil {
+        guard let text = try? String(contentsOf: pidFile(t), encoding: .utf8), let p = pid_t(text), kill(p, 0) == 0 else { return nil }
+        var path = [CChar](repeating: 0, count: 4096)
+        proc_pidpath(p, &path, 4096)
+        return String(cString: path) == t.binary ? p : nil
+    }
+    return NSRunningApplication.runningApplications(withBundleIdentifier: t.bundle).first { !$0.isTerminated }?.processIdentifier
 }
 
 /// Quits the target as its menu does. Never kills an instance this program did not start.
 func quitTarget(_ t: Target) throws {
-    guard let p = running(t), let app = NSRunningApplication(processIdentifier: p) else { return }
-    app.terminate()
+    guard let p = running(t) else { return }
+    if t.binary != nil {
+        kill(p, SIGTERM)
+    } else {
+        guard let app = NSRunningApplication(processIdentifier: p) else { return }
+        app.terminate()
+    }
     guard wait(8000, every: 20, { kill(p, 0) != 0 }) != nil else { throw Failure(description: "\(t.name) did not quit") }
 }
 
@@ -477,6 +516,16 @@ func launch(_ t: Target, home: URL) throws -> pid_t {
     if !FileManager.default.fileExists(atPath: home.appendingPathComponent(".configured").path) {
         try t.config(home)
         FileManager.default.createFile(atPath: home.appendingPathComponent(".configured").path, contents: nil)
+    }
+    if let binary = t.binary {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: binary)
+        child.environment = ProcessInfo.processInfo.environment.merging(["HOME": home.path]) { $1 }
+        child.standardOutput = FileHandle.nullDevice
+        child.standardError = FileHandle.nullDevice
+        try child.run()
+        try String(child.processIdentifier).write(to: pidFile(t), atomically: true, encoding: .utf8)
+        return child.processIdentifier
     }
     let config = NSWorkspace.OpenConfiguration()
     config.environment = ["HOME": home.path]
@@ -748,7 +797,7 @@ func startup(_ t: Target, home: URL, n: Int, cold: Bool) throws {
         var sampler: Sampler?
         let end = now() + 15000
         while now() < end {
-            if found == 0, let q = pid(named: URL(fileURLWithPath: t.path).deletingPathExtension().lastPathComponent) {
+            if found == 0, let q = t.binary != nil ? running(t) : pid(named: URL(fileURLWithPath: t.path).deletingPathExtension().lastPathComponent) {
                 found = q
                 spawned = now()
                 sampler = Sampler(q, every: 2)
@@ -1031,7 +1080,7 @@ func floorTimes(n: Int) {
 func run() throws {
     guard arguments.count > 1, arguments[1] != "--help" else {
         note("""
-        pixbench <command> --app pixpaste|snipaste [--n N] [--out FILE.jsonl] [--home DIR]
+        pixbench <command> --app pixpaste|snipaste|rust|built|blood [--n N] [--out FILE.jsonl] [--home DIR]
           env | floor | startup [--cold 1] | capture --size WxH|full --action copy|save|cancel|pin
           smooth | pinmove | pins | lifecycle [--tail S] | stress [--mix 1] | idle [--seconds S] | launch | quit
         """)
@@ -1046,7 +1095,7 @@ func run() throws {
     if command == "env" { emit(environmentRecord()); return }
     if command == "floor" { floorTimes(n: n); return }
     if command == "idle" { idle(option("app", "pixpaste,snipaste").split(separator: ",").map(String.init), seconds: Double(option("seconds", "60"))!); return }
-    guard let t = targets[option("app", "")] else { throw Failure(description: "--app pixpaste|snipaste") }
+    guard let t = targets[option("app", "")] else { throw Failure(description: "--app pixpaste|snipaste|rust|built|blood") }
     let home = URL(fileURLWithPath: option("home", NSTemporaryDirectory() + "pixbench-home-" + t.name))
     if command == "quit" { try quitTarget(t); return }
     if command == "launch" { _ = try launch(t, home: home); return }
@@ -1054,7 +1103,7 @@ func run() throws {
     defer { saved.restore() }
     if command == "startup" { try startup(t, home: home, n: n, cold: option("cold", "0") == "1"); return }
     guard let p = running(t) else { throw Failure(description: "\(t.name) is not running; use launch") }
-    if let other = targets.values.first(where: { $0.name != t.name }), running(other) != nil {
+    if let other = targets.values.first(where: { $0.name != t.name && $0.binary != nil }), running(other) != nil {
         note("warning: \(other.name) is running too")
     }
     waitForQuiet()

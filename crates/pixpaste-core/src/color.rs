@@ -90,18 +90,6 @@ impl RgbColor {
     }
 }
 
-/// A small rectangular grid of physical pixels sampled around the cursor for the loupe.
-#[derive(Debug, Clone)]
-pub struct MagnifierGrid {
-    pub cols: usize,
-    pub rows: usize,
-    pub center_x: u32,
-    pub center_y: u32,
-    pub center_color: RgbColor,
-    /// Row-major `cols * rows` sampled colors (`None` for out-of-bounds pixels).
-    pub pixels: Vec<Option<RgbColor>>,
-}
-
 /// Sample a single pixel from a raw buffer, returning `None` if out of bounds.
 #[inline]
 pub fn sample_pixel(buf: &PixelBufferRef<'_>, x: u32, y: u32) -> Option<RgbColor> {
@@ -118,40 +106,6 @@ pub fn sample_pixel(buf: &PixelBufferRef<'_>, x: u32, y: u32) -> Option<RgbColor
         PixelFormat::Argb8 => (buf.data[off + 1], buf.data[off + 2], buf.data[off + 3]),
     };
     Some(RgbColor::new(r, g, b))
-}
-
-/// Sample a `cols × rows` physical pixel neighborhood centered on `(cx, cy)`.
-/// `cols` and `rows` should be odd (e.g. `13 × 9`) so `(cx, cy)` sits in the exact center cell.
-pub fn sample_magnifier_grid(
-    buf: &PixelBufferRef<'_>,
-    cx: u32,
-    cy: u32,
-    cols: usize,
-    rows: usize,
-) -> MagnifierGrid {
-    let half_x = (cols / 2) as i64;
-    let half_y = (rows / 2) as i64;
-    let mut pixels = Vec::with_capacity(cols * rows);
-    for dy in -half_y..=(half_y) {
-        let py = cy as i64 + dy;
-        for dx in -half_x..=(half_x) {
-            let px = cx as i64 + dx;
-            if px >= 0 && py >= 0 {
-                pixels.push(sample_pixel(buf, px as u32, py as u32));
-            } else {
-                pixels.push(None);
-            }
-        }
-    }
-    let center_color = sample_pixel(buf, cx, cy).unwrap_or_default();
-    MagnifierGrid {
-        cols,
-        rows,
-        center_x: cx,
-        center_y: cy,
-        center_color,
-        pixels,
-    }
 }
 
 #[cfg(test)]
@@ -171,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn samples_bgra_magnifier_grid_with_edges() {
+    fn samples_a_bgra_pixel_and_nothing_beyond_the_edge() {
         let mut data = vec![0u8; 4 * 4 * 4];
         // Pixel (0, 0) in BGRA = (B=30, G=20, R=10, A=255)
         data[0] = 30;
@@ -185,9 +139,8 @@ mod tests {
             bytes_per_row: 16,
             format: PixelFormat::Bgra8,
         };
-        let grid = sample_magnifier_grid(&buf, 0, 0, 3, 3);
-        assert_eq!(grid.center_color, RgbColor::new(10, 20, 30));
-        assert_eq!(grid.pixels[0], None); // (-1, -1) out of bounds
-        assert_eq!(grid.pixels[4], Some(RgbColor::new(10, 20, 30)));
+        assert_eq!(sample_pixel(&buf, 0, 0), Some(RgbColor::new(10, 20, 30)));
+        assert_eq!(sample_pixel(&buf, 4, 0), None);
+        assert_eq!(sample_pixel(&buf, 0, 4), None);
     }
 }

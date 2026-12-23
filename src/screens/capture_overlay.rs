@@ -9,14 +9,14 @@ use std::sync::Arc;
 
 use nsh_core::element::{ImageSrc, WheelDelta};
 use nsh_core::prelude::*;
-use nsh_core::{TouchEvent, TouchPhase};
-use pixpaste_core::color::{sample_magnifier_grid, sample_pixel};
+use nsh_core::{ImageRendering, TouchEvent, TouchPhase};
+use pixpaste_core::color::sample_pixel;
 use pixpaste_core::geometry::{
     Point2f, Rect2f, Size2f, place_magnifier, place_size_badge, place_toolbar,
 };
 use pixpaste_core::{
-    ColorFormat, CursorHint, DetectionConfig, MagnifierGrid, OverlayState, RgbColor,
-    SelectionAction, WindowCandidate,
+    ColorFormat, CursorHint, DetectionConfig, OverlayState, RgbColor, SelectionAction,
+    WindowCandidate,
 };
 use tokio::sync::watch;
 
@@ -65,6 +65,13 @@ pub fn capture_overlay_view(
     let color_format = signal(ColorFormat::HexUpper);
     // Oldest first; they belong to this display's capture.
     let mosaics = signal(Vec::<Mosaic>::new());
+    // The magnifier shows it too, enlarged.
+    let picture = ImageSrc::rgba(
+        display.image.width(),
+        display.image.height(),
+        display.image.surface_pixels(),
+    )
+    .size(size(px(bounds.width as f32), px(bounds.height as f32)));
     let refresh = candidate_refresh(store, overlay, &display);
     // Populate initial hover highlight on frame zero.
     refresh();
@@ -97,6 +104,13 @@ pub fn capture_overlay_view(
         .relative()
         .size_full()
         .overflow_hidden()
+        .child(
+            image(picture.clone())
+                .absolute()
+                .inset_0()
+                .size_full()
+                .object_fit(ResizeMode::Stretch),
+        )
         .child(surface(
             store,
             overlay,
@@ -108,7 +122,7 @@ pub fn capture_overlay_view(
         ))
         .child(when(move || magnified.get(), {
             let display = Arc::clone(&display);
-            move || magnifier(overlay, color_format, &display, bounds)
+            move || magnifier(overlay, color_format, &display, picture.clone(), bounds)
         }))
         .child(when(
             move || settled.get(),
@@ -161,7 +175,7 @@ fn candidate_refresh(
     refresh
 }
 
-/// The frozen picture and the selection drawn on it, which hear the pointer and the keys.
+/// The selection over the frozen picture, which hears the pointer and the keys.
 fn surface(
     store: AppStore,
     overlay: Signal<OverlayState>,
@@ -172,12 +186,6 @@ fn surface(
     run: impl Fn(CaptureAction) + Clone + 'static,
 ) -> impl IntoElement {
     let bounds = display.info.local_bounds();
-    let picture = ImageSrc::rgba(
-        display.image.width(),
-        display.image.height(),
-        display.image.surface_pixels(),
-    )
-    .size(size(px(bounds.width as f32), px(bounds.height as f32)));
     let active = computed(move || overlay.with(|o| o.selection.active_rect()));
 
     let root = element_ref();
@@ -354,7 +362,6 @@ fn surface(
         .on_wheel(on_wheel)
         .on_key_down(on_key)
         .on_context_menu(move |_: &ContextMenuEvent| cancel())
-        .child(image(picture).size_full().object_fit(ResizeMode::Stretch))
         .child(each(
             mosaics,
             |m| m.id,
@@ -509,10 +516,14 @@ fn handles() -> impl IntoElement {
 }
 
 /// The pixels around the pointer, enlarged, with the middle one's color and place.
+///
+/// They are the frozen picture again, so large that a pixel is a cell and moved so that the
+/// pointer's is in the middle. A move of the pointer moves layers and draws nothing.
 fn magnifier(
     overlay: Signal<OverlayState>,
     format: Signal<ColorFormat>,
     display: &Arc<CapturedDisplay>,
+    picture: ImageSrc,
     bounds: Rect2f,
 ) -> impl IntoElement + use<> {
     let size = Size2f::new(
@@ -521,28 +532,43 @@ fn magnifier(
     );
     let cursor = computed(move || overlay.with(|o| o.selection.cursor));
     let corner = computed(move || place_magnifier(cursor.get(), size, bounds));
-    let display = Arc::clone(display);
-    let grid = Rc::new(move || {
-        let (x, y) = display.info.local_point_to_pixel(cursor.get());
-        sample_magnifier_grid(
-            &display.image.as_buffer(),
-            x,
-            y,
-            MAGNIFIER_COLS,
-            MAGNIFIER_ROWS,
-        )
-    });
+    let pixel = {
+        let display = Arc::clone(display);
+        computed(move || display.info.local_point_to_pixel(cursor.get()))
+    };
     let color = {
-        let grid = Rc::clone(&grid);
-        computed(move || grid().center_color)
+        let display = Arc::clone(display);
+        computed(move || {
+            let (x, y) = pixel.get();
+            sample_pixel(&display.image.as_buffer(), x, y).unwrap_or_default()
+        })
     };
-    let place = {
-        let grid = Rc::clone(&grid);
-        move || {
-            let g = grid();
-            format!("{}, {}", g.center_x, g.center_y)
-        }
-    };
+    // Cells from the picture's edge to the magnifier's.
+    let offset = |middle: usize, at: u32| px((middle as f32 - at as f32) * MAGNIFIER_CELL);
+    let enlarged = |pixels: u32| px(pixels as f32 * MAGNIFIER_CELL);
+    let cells = view()
+        .relative()
+        .w_full()
+        .h(px(MAGNIFIER_GRID_HEIGHT))
+        .overflow_hidden()
+        .bg(move || ui_tokens().magnifier_void)
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .top(px(0.0))
+                .translate_x(move || offset(MAGNIFIER_COLS / 2, pixel.get().0))
+                .translate_y(move || offset(MAGNIFIER_ROWS / 2, pixel.get().1))
+                .w(enlarged(display.image.width()))
+                .h(enlarged(display.image.height()))
+                .child(
+                    image(picture)
+                        .size_full()
+                        .object_fit(ResizeMode::Stretch)
+                        .image_rendering(ImageRendering::Pixelated),
+                ),
+        )
+        .child(canvas(magnifier_lines).absolute().inset_0());
 
     view()
         .absolute()
@@ -554,11 +580,7 @@ fn magnifier(
         .rounded(move || ui_tokens().radius_card)
         .overflow_hidden()
         .bg(move || ui_tokens().hud)
-        .child(
-            canvas(move || draw_grid(&grid()))
-                .w_full()
-                .h(px(MAGNIFIER_GRID_HEIGHT)),
-        )
+        .child(cells)
         .child(
             view()
                 .flex_1()
@@ -587,10 +609,13 @@ fn magnifier(
                         ),
                 )
                 .child(
-                    text(place)
-                        .text_size(TextSize::SMALL)
-                        .tabular_nums()
-                        .text_color(move || ui_tokens().hud_muted_foreground),
+                    text(move || {
+                        let (x, y) = pixel.get();
+                        format!("{x}, {y}")
+                    })
+                    .text_size(TextSize::SMALL)
+                    .tabular_nums()
+                    .text_color(move || ui_tokens().hud_muted_foreground),
                 ),
         )
         .child(
@@ -603,33 +628,24 @@ fn magnifier(
         )
 }
 
-fn draw_grid(grid: &MagnifierGrid) -> Painter {
+/// The lines between the cells and around the middle one, which never change.
+fn magnifier_lines() -> Painter {
     let tokens = ui_tokens();
     // These tokens are the same in both appearances.
     let at = |cell: usize| cell as f32 * MAGNIFIER_CELL;
-    let mut p = Painter::new();
-    for (i, pixel) in grid.pixels.iter().enumerate() {
-        let color = pixel.map_or(tokens.magnifier_void.dark, pixel_color);
-        p = p.fill_style(color).fill_rect(
-            at(i % grid.cols),
-            at(i / grid.cols),
-            MAGNIFIER_CELL,
-            MAGNIFIER_CELL,
-        );
-    }
-    p = p.fill_style(tokens.magnifier_grid.dark);
-    for col in 1..grid.cols {
+    let mut p = Painter::new().fill_style(tokens.magnifier_grid.dark);
+    for col in 1..MAGNIFIER_COLS {
         p = p.fill_rect(at(col) - 0.25, 0.0, 0.5, MAGNIFIER_GRID_HEIGHT);
     }
-    for row in 1..grid.rows {
+    for row in 1..MAGNIFIER_ROWS {
         p = p.fill_rect(0.0, at(row) - 0.25, MAGNIFIER_WIDTH, 0.5);
     }
     // Light around dark, so the middle cell shows on any color.
     let middle = |outset: f32| {
         bounds(
             point(
-                px(at(grid.cols / 2) - outset),
-                px(at(grid.rows / 2) - outset),
+                px(at(MAGNIFIER_COLS / 2) - outset),
+                px(at(MAGNIFIER_ROWS / 2) - outset),
             ),
             size(
                 px(MAGNIFIER_CELL + 2.0 * outset),

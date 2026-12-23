@@ -4,7 +4,7 @@
 
 Pixpaste 是 macOS 上的截图与贴图工具：截下屏幕，再把截图贴在屏幕上。它常驻菜单栏，用 Rust 和 [Native Shell（NSH）](https://nsh.dev) 写成，界面为中文。
 
-[下载最新版本](https://github.com/WenliangCao/pixpaste/releases/latest) · [0.2.1 更新内容](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.1)
+[下载最新版本](https://github.com/WenliangCao/pixpaste/releases/latest) · [0.2.2 更新内容](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.2)
 
 ## 安装
 
@@ -86,8 +86,8 @@ cargo test --workspace
 # 运行
 cargo run --release
 
-# 打包应用；用固定的证书签名，重新打包后权限才不会失效
-nsh package --target macos --sign "Apple Development"
+# 打包应用；用正式版的证书签名，才能共用已安装版本的权限
+nsh package --target macos --sign "Developer ID Application"
 
 # 性能测试
 cargo run --release -p pixpaste-core --example bench_core

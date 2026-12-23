@@ -76,6 +76,7 @@ pub enum ShortcutStatus {
 #[derive(Clone, Copy)]
 pub struct AppStore {
     pub config: Signal<AppConfig>,
+    /// As last asked; none before `refresh_permissions`, which takes some milliseconds.
     pub permissions: Signal<PermissionStatus>,
     pub shortcut_status: Signal<ShortcutStatus>,
     pub settings_open: Signal<bool>,
@@ -96,10 +97,9 @@ pub struct AppStore {
 impl AppStore {
     pub fn new() -> Self {
         let initial_config = load_saved_config();
-        let initial_perms = platform::check_permissions();
         let store = Self {
             config: signal(initial_config),
-            permissions: signal(initial_perms),
+            permissions: signal(PermissionStatus::default()),
             shortcut_status: signal(ShortcutStatus::Pending),
             settings_open: signal(false),
             permission_prompt_open: signal(false),
@@ -255,9 +255,9 @@ impl AppStore {
         }
 
         self.last_error.set(None);
-        let perms = platform::check_permissions();
-        self.permissions.set(perms);
-        if !perms.screen_recording {
+        // Asking the system takes 20 ms every time. A permission it gave stays until the user
+        // takes it back, which makes the capture fail.
+        if !self.may_capture() && !self.may_capture_now() {
             self.permission_prompt_open.set(true);
             return;
         }
@@ -269,9 +269,22 @@ impl AppStore {
             }
             Err(err) => {
                 log::error!("Capture failed: {err}");
-                self.report_error(format!("截图失败: {err}"));
+                if self.may_capture_now() {
+                    self.report_error(format!("截图失败: {err}"));
+                } else {
+                    self.permission_prompt_open.set(true);
+                }
             }
         }
+    }
+
+    fn may_capture(self) -> bool {
+        self.permissions.with_untracked(|p| p.screen_recording)
+    }
+
+    fn may_capture_now(self) -> bool {
+        self.refresh_permissions();
+        self.may_capture()
     }
 
     /// Cover every display of `session` with its frozen picture, to select a region.

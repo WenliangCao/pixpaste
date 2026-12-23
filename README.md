@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 Pixpaste takes screenshots on macOS and pins them on the screen. It lives in the menu bar, and is written in Rust with [Native Shell (NSH)](https://nsh.dev). The interface is in Chinese.
 
-[Download the latest release](https://github.com/WenliangCao/pixpaste/releases/latest) · [Changes in 0.2.1](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.1)
+[Download the latest release](https://github.com/WenliangCao/pixpaste/releases/latest) · [Changes in 0.2.2](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.2)
 
 ## Install
 
@@ -86,8 +86,8 @@ cargo test --workspace
 # Run it
 cargo run --release
 
-# Package the app; a stable certificate keeps the permissions between builds
-nsh package --target macos --sign "Apple Development"
+# Package the app; the release's certificate lets it share the permissions of an installed release
+nsh package --target macos --sign "Developer ID Application"
 
 # Benchmarks
 cargo run --release -p pixpaste-core --example bench_core

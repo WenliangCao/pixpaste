@@ -1,7 +1,6 @@
-//! Owned sRGB pixels of a capture: cropping and PNG / JPEG / TIFF encoding.
+//! Owned sRGB pixels of a capture: cropping and saving.
 
 use std::fmt;
-use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -9,7 +8,9 @@ use base64::prelude::*;
 
 use crate::config::ImageFormat;
 use crate::detect::{PixelBufferRef, PixelFormat};
+use crate::encode::{self, Pixels};
 use crate::geometry::PixelRect;
+use crate::parallel::on_all_cores;
 
 /// Sentinel alpha placed at byte 3 of an opaque image's backing buffer so NSH 0.10.1
 /// uploads it into an `IOSurface` (freed with its view) rather than a `CGImage` (whose
@@ -59,7 +60,7 @@ impl RgbaImage {
     /// Wraps `pixels`, which must be `width * height * 4` bytes of a non-empty image.
     pub fn new(width: u32, height: u32, mut pixels: Vec<u8>) -> Result<Self, String> {
         validate_len(width, height, pixels.len())?;
-        let opaque = pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
+        let opaque = is_opaque(&pixels);
         if opaque {
             pixels[3] = IOSURFACE_SENTINEL_ALPHA;
         }
@@ -75,7 +76,7 @@ impl RgbaImage {
     pub(crate) fn new_opaque(width: u32, height: u32, mut pixels: Vec<u8>) -> Result<Self, String> {
         validate_len(width, height, pixels.len())?;
         debug_assert!(
-            pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
+            is_opaque(&pixels),
             "new_opaque called with non-opaque pixel"
         );
         pixels[3] = IOSURFACE_SENTINEL_ALPHA;
@@ -87,27 +88,27 @@ impl RgbaImage {
         })
     }
 
-    /// Wraps `pixels` in BGRA order, as the screen's come. Large frames split across
-    /// threads; small ones convert inline without spawning threads. Checks alpha during the
-    /// channel swap so transparent inputs keep their alpha in both display and export.
-    pub fn from_bgra(width: u32, height: u32, mut pixels: Vec<u8>) -> Result<Self, String> {
+    /// The image whose rows `draw` fills in, given the first row and the bytes from there
+    /// on, zeros at first. All cores draw, each a strip at a time.
+    pub fn draw(
+        width: u32,
+        height: u32,
+        draw: impl Fn(u32, &mut [u8]) -> Result<(), String> + Sync,
+    ) -> Result<Self, String> {
+        const STRIP_BYTES: usize = 1024 * 1024;
+        let stride = width as usize * 4;
+        let mut pixels = vec![0; stride * height as usize];
         validate_len(width, height, pixels.len())?;
-        const PARALLEL_THRESHOLD: usize = 1024 * 1024;
-        let opaque = if pixels.len() >= PARALLEL_THRESHOLD {
-            const THREADS: usize = 4;
-            let share = (pixels.len() / 4).div_ceil(THREADS).max(1) * 4;
-            std::thread::scope(|scope| {
-                let handles: Vec<_> = pixels
-                    .chunks_mut(share)
-                    .map(|part| scope.spawn(|| swap_bgra_rgba(part)))
-                    .collect();
-                handles
-                    .into_iter()
-                    .all(|h| h.join().expect("BGRA worker panicked"))
-            })
-        } else {
-            swap_bgra_rgba(&mut pixels)
-        };
+        let rows = STRIP_BYTES.div_ceil(stride);
+        let strips = pixels.chunks_mut(rows * stride).enumerate();
+        let opaque = on_all_cores(strips, |(i, strip)| {
+            draw((i * rows) as u32, strip)?;
+            Ok(is_opaque(strip))
+        })
+        .into_iter()
+        .try_fold(true, |all, opaque: Result<bool, String>| {
+            Ok::<_, String>(all & opaque?)
+        })?;
         if opaque {
             pixels[3] = IOSURFACE_SENTINEL_ALPHA;
         }
@@ -285,7 +286,7 @@ impl RgbaImage {
         }
     }
 
-    /// Copies the pixels of `rect`, which must lie inside the image.
+    /// The pixels of `rect`, which must lie inside the image. Taking all of them copies none.
     pub fn crop(&self, rect: PixelRect) -> Result<Self, String> {
         if rect.is_empty() {
             return Err("cannot crop an empty rectangle".to_owned());
@@ -304,6 +305,9 @@ impl RgbaImage {
                 "crop to ({right}, {bottom}) is outside the {}x{} image",
                 self.width, self.height
             ));
+        }
+        if (rect.width, rect.height) == (self.width, self.height) {
+            return Ok(self.clone());
         }
         let stride = self.width as usize * 4;
         let (from, len) = (rect.x as usize * 4, rect.width as usize * 4);
@@ -340,10 +344,22 @@ impl RgbaImage {
         jpeg_quality: u8,
     ) -> Result<Vec<u8>, String> {
         let dpi = 72.0 * scale_factor.max(1.0);
+        let quality = jpeg_quality.clamp(60, 100);
+        let pixels = Pixels {
+            data: &self.pixels,
+            width: self.width,
+            height: self.height,
+            opaque: self.opaque,
+        };
         match format {
-            ImageFormat::Png => self.encode_png(dpi).map_err(|e| e.to_string()),
-            ImageFormat::Jpeg => self.encode_jpeg(dpi, jpeg_quality.clamp(60, 100)),
-            ImageFormat::Tiff => self.encode_tiff(dpi).map_err(|e| e.to_string()),
+            ImageFormat::Png => encode::png(pixels, dpi),
+            ImageFormat::Jpeg if self.opaque => encode::jpeg(pixels, dpi, quality),
+            ImageFormat::Jpeg => {
+                // Clear corners turn white.
+                let data = &self.over_white();
+                encode::jpeg(Pixels { data, ..pixels }, dpi, quality)
+            }
+            ImageFormat::Tiff => encode::tiff(pixels, dpi),
         }
     }
 
@@ -371,125 +387,16 @@ impl RgbaImage {
         Ok(uri)
     }
 
-    /// The color channels alone, composited over white when the image has alpha.
-    fn rgb(&self) -> Vec<u8> {
-        let mut out = vec![0u8; self.width as usize * self.height as usize * 3];
-        if self.opaque {
-            strip_alpha_opaque(&self.pixels, &mut out);
-        } else {
-            let over_white = |c: u8, a: u8| {
-                let (c, a) = (u32::from(c), u32::from(a));
-                ((c * a + 255 * (255 - a) + 127) / 255) as u8
-            };
-            for (dst, src) in out
-                .as_chunks_mut::<3>()
-                .0
-                .iter_mut()
-                .zip(self.pixels.as_chunks::<4>().0.iter())
-            {
-                dst[0] = over_white(src[0], src[3]);
-                dst[1] = over_white(src[1], src[3]);
-                dst[2] = over_white(src[2], src[3]);
+    /// `self` over white, for a format without alpha.
+    fn over_white(&self) -> Vec<u8> {
+        let mut out = self.pixels.as_ref().clone();
+        for p in out.as_chunks_mut::<4>().0 {
+            let alpha = u32::from(p[3]);
+            for c in &mut p[..3] {
+                *c = ((u32::from(*c) * alpha + 255 * (255 - alpha) + 127) / 255) as u8;
             }
         }
         out
-    }
-
-    fn encode_png(&self, dpi: f64) -> Result<Vec<u8>, png::EncodingError> {
-        let per_meter = (dpi / 0.0254).round() as u32;
-        let mut out = Vec::new();
-        let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
-        encoder.set_color(if self.opaque {
-            png::ColorType::Rgb
-        } else {
-            png::ColorType::Rgba
-        });
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::Fast);
-        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-        encoder.set_pixel_dims(Some(png::PixelDimensions {
-            xppu: per_meter,
-            yppu: per_meter,
-            unit: png::Unit::Meter,
-        }));
-        let mut writer = encoder.write_header()?;
-        if self.opaque {
-            // Stream RGB rows through one L1-sized row buffer instead of allocating a
-            // full-frame W*H*3 intermediate Vec.
-            let mut row_rgb = vec![0u8; self.width as usize * 3];
-            {
-                let mut stream = writer.stream_writer()?;
-                for row_rgba in self.pixels.chunks_exact(self.width as usize * 4) {
-                    strip_alpha_opaque(row_rgba, &mut row_rgb);
-                    stream.write_all(&row_rgb)?;
-                }
-                stream.finish()?;
-            }
-            writer.finish()?;
-        } else {
-            writer.write_image_data(&self.pixels)?;
-            writer.finish()?;
-        }
-        Ok(out)
-    }
-
-    fn encode_jpeg(&self, dpi: f64, quality: u8) -> Result<Vec<u8>, String> {
-        let side =
-            |v: u32| u16::try_from(v).map_err(|_| format!("JPEG cannot hold a side of {v} pixels"));
-        let density = dpi.round() as u16;
-        let mut out = Vec::new();
-        let mut encoder = jpeg_encoder::Encoder::new(&mut out, quality);
-        encoder.set_density(jpeg_encoder::PixelDensity {
-            density: (density, density),
-            unit: jpeg_encoder::PixelDensityUnit::Inches,
-        });
-        if self.opaque {
-            // Read directly from the RGBA buffer, ignoring byte 3 with zero intermediate copy.
-            encoder
-                .encode(
-                    &self.pixels,
-                    side(self.width)?,
-                    side(self.height)?,
-                    jpeg_encoder::ColorType::Rgba,
-                )
-                .map_err(|e| e.to_string())?;
-        } else {
-            // JPEG has no alpha: clear corners turn white.
-            encoder
-                .encode(
-                    &self.rgb(),
-                    side(self.width)?,
-                    side(self.height)?,
-                    jpeg_encoder::ColorType::Rgb,
-                )
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(out)
-    }
-
-    fn encode_tiff(&self, dpi: f64) -> tiff::TiffResult<Vec<u8>> {
-        use tiff::encoder::{Compression, Rational, TiffEncoder, colortype};
-        use tiff::tags::{ExtraSamples, ResolutionUnit};
-
-        let mut out = std::io::Cursor::new(Vec::new());
-        let mut encoder = TiffEncoder::new(&mut out)?.with_compression(Compression::Lzw);
-        let mut image = encoder.new_image::<colortype::RGB8>(self.width, self.height)?;
-        image.resolution(
-            ResolutionUnit::Inch,
-            Rational {
-                n: dpi.round() as u32,
-                d: 1,
-            },
-        );
-        if self.opaque {
-            image.write_data(&self.rgb())?;
-        } else {
-            // RGB plus one unassociated alpha sample: RGBA8 alone does not say what its
-            // fourth sample is.
-            image.extra_samples(&[ExtraSamples::UnassociatedAlpha])?;
-            image.write_data(&self.pixels)?;
-        }
-        Ok(out.into_inner())
     }
 }
 
@@ -506,28 +413,10 @@ fn validate_len(width: u32, height: u32, len: usize) -> Result<(), String> {
     Ok(())
 }
 
-#[inline]
-fn swap_bgra_rgba(slice: &mut [u8]) -> bool {
-    let mut opaque = true;
-    for p in slice.as_chunks_mut::<4>().0 {
-        p.swap(0, 2);
-        opaque &= p[3] == 255;
-    }
-    opaque
-}
-
-#[inline]
-fn strip_alpha_opaque(rgba: &[u8], rgb: &mut [u8]) {
-    for (dst, src) in rgb
-        .as_chunks_mut::<3>()
-        .0
-        .iter_mut()
-        .zip(rgba.as_chunks::<4>().0)
-    {
-        dst[0] = src[0];
-        dst[1] = src[1];
-        dst[2] = src[2];
-    }
+fn is_opaque(pixels: &[u8]) -> bool {
+    // Without stopping early, so that the compiler can check many at a time.
+    let least = |least: u8, p: &[u8; 4]| least.min(p[3]);
+    pixels.as_chunks::<4>().0.iter().fold(255, least) == 255
 }
 
 #[cfg(test)]
@@ -553,51 +442,45 @@ mod tests {
         (frozen, RgbaImage::from_premultiplied(6, 6, alone).unwrap())
     }
 
+    fn rgb(image: &RgbaImage) -> Vec<u8> {
+        let mut out = vec![0; image.pixels.len() / 4 * 3];
+        encode::strip_alpha(&image.pixels, &mut out);
+        out
+    }
+
     fn pixel(image: &RgbaImage, x: u32, y: u32) -> [u8; 4] {
         image.pixel(x, y).unwrap()
     }
 
     #[test]
-    fn bgra_pixels_become_rgba_whatever_share_each_thread_has() {
-        for width in [1, 3, 10] {
-            let image =
-                RgbaImage::from_bgra(width, 1, [3, 2, 1, 255].repeat(width as usize)).unwrap();
+    fn an_image_drawn_in_strips_has_every_row_in_place() {
+        // One strip, and many.
+        for (width, height) in [(3, 2), (700, 1201)] {
+            let draw = |clear: Option<u32>| {
+                RgbaImage::draw(width, height, |first, strip| {
+                    for (y, row) in (first..).zip(strip.chunks_exact_mut(width as usize * 4)) {
+                        for (x, p) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                            let alpha = if Some(y) == clear && x == 1 { 9 } else { 255 };
+                            *p = [x as u8, y as u8, (y >> 8) as u8, alpha];
+                        }
+                    }
+                    Ok(())
+                })
+                .unwrap()
+            };
+            let image = draw(None);
             assert!(!image.has_alpha());
-            assert_eq!(image.to_rgba_bytes(), [1, 2, 3, 255].repeat(width as usize));
+            for y in 0..height {
+                assert_eq!(image.pixel(2, y), Some([2, y as u8, (y >> 8) as u8, 255]));
+            }
+            // Its last row is in the last strip.
+            let clear = draw(Some(height - 1));
+            assert!(clear.has_alpha());
+            assert_eq!(clear.pixel(1, height - 1).unwrap()[3], 9);
+            assert_eq!(clear.pixel(0, 0), Some([0, 0, 0, 255]));
         }
-        assert!(RgbaImage::from_bgra(0, 0, Vec::new()).is_err());
-    }
-
-    #[test]
-    fn from_bgra_detects_transparent_pixels_in_single_and_parallel_paths() {
-        // Small (inline) buffer with a semi-transparent pixel
-        let mut small = [30, 20, 10, 255].repeat(4);
-        small[4..8].copy_from_slice(&[60, 50, 40, 128]);
-        let img = RgbaImage::from_bgra(2, 2, small).unwrap();
-        assert!(img.has_alpha());
-        assert_eq!(img.pixel(0, 0), Some([10, 20, 30, 255]));
-        assert_eq!(img.pixel(1, 0), Some([40, 50, 60, 128]));
-        // First pixel stays 255 (no sentinel needed because image already has alpha).
-        assert_eq!(img.surface_pixels().as_ref()[3], 255);
-        // PNG export preserves RGBA color type and exact alpha bytes.
-        let png = img.encode(ImageFormat::Png, 2.0, 100).unwrap();
-        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
-            .read_info()
-            .unwrap();
-        assert_eq!(reader.info().color_type, png::ColorType::Rgba);
-        let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
-        reader.next_frame(&mut decoded).unwrap();
-        assert_eq!(decoded, img.to_rgba_bytes());
-
-        // Large (>= 1 MiB, parallel) buffer with a single transparent pixel in the last chunk
-        let (w, h) = (512, 512);
-        let mut large = [3, 2, 1, 255].repeat((w * h) as usize);
-        let last = ((w * h - 1) * 4) as usize;
-        large[last + 3] = 0;
-        let large_img = RgbaImage::from_bgra(w, h, large).unwrap();
-        assert!(large_img.has_alpha());
-        assert_eq!(large_img.pixel(0, 0), Some([1, 2, 3, 255]));
-        assert_eq!(large_img.pixel(w - 1, h - 1), Some([1, 2, 3, 0]));
+        assert!(RgbaImage::draw(0, 0, |_, _| Ok(())).is_err());
+        assert!(RgbaImage::draw(9, 9, |_, _| Err("no".to_owned())).is_err());
     }
 
     #[test]
@@ -723,7 +606,8 @@ mod tests {
         };
         assert_eq!(decoded, cut.to_rgba_bytes());
 
-        assert_eq!(cut.rgb()[..6], [255, 255, 255, 127, 127, 227]);
+        assert_eq!(cut.over_white()[..3], [255; 3]);
+        assert_eq!(cut.over_white()[4..7], [127, 127, 227]);
         assert!(cut.encode(ImageFormat::Jpeg, 2.0, 92).is_ok());
     }
 
@@ -766,7 +650,7 @@ mod tests {
         assert_eq!(reader.info().color_type, png::ColorType::Rgb);
         let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut decoded).unwrap();
-        assert_eq!(decoded, image.rgb());
+        assert_eq!(decoded, rgb(&image));
         assert!(reader.info().srgb.is_some());
         // 144 DPI in pixels per meter.
         assert_eq!(reader.info().pixel_dims.unwrap().xppu, 5669);
@@ -781,7 +665,7 @@ mod tests {
         let tiff::decoder::DecodingResult::U8(decoded) = decoder.read_image().unwrap() else {
             panic!("8-bit samples expected");
         };
-        assert_eq!(decoded, image.rgb());
+        assert_eq!(decoded, rgb(&image));
 
         let jpeg = image.encode(ImageFormat::Jpeg, 2.0, 92).unwrap();
         assert!(jpeg.starts_with(&[0xFF, 0xD8, 0xFF]));

@@ -1,0 +1,5 @@
+# `nsh package` builds these for size, which a capture waits for: they encode what is copied.
+[profile.runner.package.fdeflate]
+opt-level = 3
+[profile.runner.package.png]
+opt-level = 3
