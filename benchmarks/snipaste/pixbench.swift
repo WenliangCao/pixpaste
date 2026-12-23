@@ -62,6 +62,12 @@ let targets: [String: Target] = [
     "rust": Target(
         name: "rust", bundle: "io.pixpaste.app", path: "/Applications/Pixpaste.app", hotkey: 19,
         binary: "/Applications/Pixpaste.app/Contents/MacOS/Pixpaste", config: writePixpasteConfig),
+    // What `nsh package` built last, or another binary to try.
+    "built": Target(
+        name: "built", bundle: "io.pixpaste.app", path: repository + "/.nsh/out/Pixpaste.app", hotkey: 19,
+        binary: ProcessInfo.processInfo.environment["PIXPASTE_BINARY"]
+            ?? repository + "/.nsh/out/Pixpaste.app/Contents/MacOS/Pixpaste",
+        config: writePixpasteConfig),
     "blood": Target(
         name: "blood", bundle: "io.pixpaste.blood", path: repository + "/blood/build/Pixpaste Blood.app", hotkey: 19,
         binary: repository + "/blood/build/Pixpaste Blood.app/Contents/MacOS/PixpasteBlood",
@@ -1074,7 +1080,7 @@ func floorTimes(n: Int) {
 func run() throws {
     guard arguments.count > 1, arguments[1] != "--help" else {
         note("""
-        pixbench <command> --app pixpaste|snipaste|rust|blood [--n N] [--out FILE.jsonl] [--home DIR]
+        pixbench <command> --app pixpaste|snipaste|rust|built|blood [--n N] [--out FILE.jsonl] [--home DIR]
           env | floor | startup [--cold 1] | capture --size WxH|full --action copy|save|cancel|pin
           smooth | pinmove | pins | lifecycle [--tail S] | stress [--mix 1] | idle [--seconds S] | launch | quit
         """)
@@ -1089,7 +1095,7 @@ func run() throws {
     if command == "env" { emit(environmentRecord()); return }
     if command == "floor" { floorTimes(n: n); return }
     if command == "idle" { idle(option("app", "pixpaste,snipaste").split(separator: ",").map(String.init), seconds: Double(option("seconds", "60"))!); return }
-    guard let t = targets[option("app", "")] else { throw Failure(description: "--app pixpaste|snipaste|rust|blood") }
+    guard let t = targets[option("app", "")] else { throw Failure(description: "--app pixpaste|snipaste|rust|built|blood") }
     let home = URL(fileURLWithPath: option("home", NSTemporaryDirectory() + "pixbench-home-" + t.name))
     if command == "quit" { try quitTarget(t); return }
     if command == "launch" { _ = try launch(t, home: home); return }
