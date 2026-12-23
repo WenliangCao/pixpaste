@@ -1,0 +1,24 @@
+/// The app: AppKit, Core Animation and ScreenCaptureKit called directly.
+Package {
+    name: "pixapp"
+    entry: "app.main"
+    deps: [
+        Dep { name: "pixcore" }
+        Dep { name: "objc", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["*"]
+        macos: Link {
+            frameworks: [
+                "AppKit"
+                "ApplicationServices"
+                "Carbon"
+                "CoreGraphics"
+                "QuartzCore"
+                "ScreenCaptureKit"
+                "ServiceManagement"
+                "UniformTypeIdentifiers"
+            ]
+        }
+    }
+}

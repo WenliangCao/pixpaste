@@ -1,0 +1,60 @@
+/// Timing the capture on the real screen, as `Pixpaste --bench-capture` does.
+namespace app
+
+priv fn average(v: [f64]) -> f64 {
+    let sum: f64 = 0.0
+    for x in v { sum += x }
+    sum / std.num.max(v.len(), 1).to_f64()
+}
+
+priv fn since(start: u64) -> f64 { (std.perf.now_ns() - start).to_f64() / 1_000_000.0 }
+
+/// Captures six times, the first one cold, and reports what each part took.
+pub fn bench_capture() -> str needs { Screen, Readers } fails { CaptureError, pix.PictureError } {
+    if !Cg.can_capture() { fail CaptureError { reason: "没有「屏幕录制」权限" } }
+    let captures: Vec<f64> = []
+    let listings: Vec<f64> = []
+    let indexes: Vec<f64> = []
+    let queries: Vec<f64> = []
+    let encodings: Vec<f64> = []
+    let report = ""
+    for run in 0..6u32 {
+        let pool = Rt.pool_push()
+        let start = std.perf.now_ns()
+        let f = freeze()?
+        let capture = since(start)
+        start = std.perf.now_ns()
+        let bounds: Vec<pix.Rect> = []
+        for d in f.displays { bounds.push(d.display.bounds) }
+        let windows = list_windows(bounds, Rt.pid())
+        let listing = since(start)
+        let d = f.displays[0]
+        start = std.perf.now_ns()
+        let edges = pix.EdgeIndex.build(d.view(), d.display.scale)
+        let index = since(start)
+        let detector = pix.Detector.new(d.display.clone(), windows)
+        detector.edges = .Some(move edges)
+        let area = d.display.bounds
+        start = std.perf.now_ns()
+        let found = detector.query(pix.Point.new(area.width * 0.5, area.height * 0.5), [], d.view(), pix.Detection {}).len()
+        let query = since(start) * 1000.0
+        start = std.perf.now_ns()
+        let crop = d.display.pixels_of(pix.Rect.new(area.width * 0.25, area.height * 0.25, 640.0, 400.0))
+        let png = picture_of(d, crop)?.encode(.Png, d.display.scale, 100)?
+        let encoding = since(start)
+        if run == 0 {
+            report.push("${d.display.pixel_width}x${d.display.pixel_height} px, ${windows.len()} windows, $found candidates, PNG ${png.len()} B\n")
+            report.push("cold\tcapture $capture ms\twindows $listing ms\tedges $index ms\tquery $query us\tcrop+PNG $encoding ms\n")
+        } else {
+            captures.push(capture)
+            listings.push(listing)
+            indexes.push(index)
+            queries.push(query)
+            encodings.push(encoding)
+        }
+        for shown in f.displays { Cg.release(shown.image) }
+        Rt.pool_pop(pool)
+    }
+    report.push("warm x5\tcapture ${average(captures)} ms\twindows ${average(listings)} ms\tedges ${average(indexes)} ms\tquery ${average(queries)} us\tcrop+PNG ${average(encodings)} ms\n")
+    report
+}

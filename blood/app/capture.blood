@@ -1,0 +1,271 @@
+/// Freezing the screen.
+namespace app
+
+/// What the capture and its workers need, on any thread.
+pub bundle Screen = { Rt, Gcd, Cg, Fd, Sc, objc.BlockSys, objc.DarwinBlockRuntime }
+
+/// A frozen display: the picture as the system made it, which the overlay shows, and its
+/// pixels, blue first.
+pub struct Frozen {
+    display: pix.Display
+    /// A `CGImage` this owns.
+    image: Obj
+    pixels: Vec<u8>
+}
+
+pub fn Frozen.view(f: Frozen) -> pix.Pixels {
+    pix.Pixels {
+        data: f.pixels,
+        width: f.display.pixel_width,
+        height: f.display.pixel_height,
+        stride: f.display.pixel_width.to_u64() * 4,
+    }
+}
+
+/// Every display at one moment, the primary one first, and the windows on them.
+pub struct Freeze { displays: Vec<Frozen>, windows: Vec<pix.WindowInfo> }
+
+pub struct CaptureError { reason: str }
+
+/// Text for Objective-C. It lives until the autorelease pool goes.
+pub fn ns(s: str) -> Obj needs { Fd } {
+    provide { std.mem.Arena } { Fd.string(Fd.string_class(), std.ffi.CStr.from_str(s) ?? c"") }
+}
+
+pub fn text_of(s: Option<Obj>) -> str needs { Fd } {
+    if s is .Some(s) { Fd.utf8(s) ?? "" } else { "" }
+}
+
+pub fn cg_rect(r: pix.Rect) -> objc.CgRect { objc.CgRect.new(r.x, r.y, r.width, r.height) }
+
+pub fn rect_of(r: objc.CgRect) -> pix.Rect { pix.Rect.new(r.origin.x, r.origin.y, r.size.width, r.size.height) }
+
+/// The class of service of work the user waits for.
+const USER_WAITS: i64 = 0x21
+
+pub fn quick_queue() -> std.ffi.Ptr<u8> needs { Gcd } { Gcd.global_queue(USER_WAITS, 0) }
+
+/// The most displays there can be.
+const MOST_DISPLAYS: u32 = 16
+
+/// The displays that show something of their own, the primary one first.
+priv fn active_displays() -> Vec<pix.Display> needs { Cg } fails { CaptureError } {
+    let ids: Vec<u32> = Vec.filled(MOST_DISPLAYS.to_u64(), 0)
+    let count: u32 = 0
+    if Cg.displays(MOST_DISPLAYS, mut ids, mut count) != 0 || count == 0 {
+        fail CaptureError { reason: "没有找到显示器" }
+    }
+    let main = Cg.main_display()
+    let found: Vec<pix.Display> = []
+    for first in [true, false] {
+        for id in ids.view_of()[..count.to_u64()] {
+            let bounds = rect_of(Cg.display_bounds(id))
+            if (id == main) == first && Cg.mirrored(id) == 0 && bounds.width > 0.0 && bounds.height > 0.0 {
+                found.push(pix.Display { id, name: "", bounds, scale: 1.0, pixel_width: 0, pixel_height: 0 })
+            }
+        }
+    }
+    found
+}
+
+/// An answer of ScreenCaptureKit, which comes on another thread.
+@derive(Copy)
+priv struct Answer { object: Option<Obj> = .None, error: Option<Obj> = .None }
+
+/// How long to wait for an answer. It takes long only when the system is stuck.
+const PATIENCE: i64 = 30_000_000_000
+
+/// Keeps what came for whoever waits. The block has it only until it returns.
+priv fn answered(object: Option<Obj>, error: Option<Obj>, box: u64, done: Obj) needs { Cg, Gcd } {
+    let kept = Answer {
+        object: if object is .Some(o) { .Some(Cg.retain(o)) } else { .None },
+        error: if error is .Some(e) { .Some(Cg.retain(e)) } else { .None },
+    }
+    let _ = std.hot.try_with_box_mut<Answer, ()>(box) { mut a => a = kept }
+    let _ = Gcd.signal(done)
+}
+
+/// What came, or why it did not. The caller releases it.
+priv fn take_answer(box: u64) -> Obj needs { Fd, Cg } fails { CaptureError } {
+    let a = std.hot.box_into_inner<Answer>(box)
+    if a.object is .Some(o) { return o }
+    let reason = "截屏没有返回图像"
+    if a.error is .Some(e) {
+        reason = text_of(.Some(Fd.describe(e)))
+        Cg.release(e)
+    }
+    fail CaptureError { reason }
+}
+
+priv fn wait_for(done: Obj, times: u64) needs { Gcd } fails { CaptureError } {
+    let until = Gcd.time(0, PATIENCE)
+    for _ in 0..times {
+        if Gcd.wait(done, until) != 0 { fail CaptureError { reason: "系统没有响应截屏请求" } }
+    }
+    Gcd.release_object(done)
+}
+
+/// Asks for the content of the screen and waits.
+priv fn shareable_content() -> Obj needs { Screen } fails { CaptureError } {
+    let done = Gcd.semaphore(0)
+    let box = std.hot.box_new_shared(Answer {})
+    let block = Sc.answer() { o, e => answered(o, e, box, done) }
+    Sc.list(Sc.content(), true, true, block)
+    objc.once_block_release(move block)
+    wait_for(done, 1)?
+    take_answer(box)?
+}
+
+/// Asks for the system services a capture uses, so that the first one is quick.
+pub fn prepare_capture() needs { Screen } {
+    let _ = list_windows([], 0)
+    if (try shareable_content()).ok() is .Some(content) { Cg.release(content) }
+}
+
+/// One job of reading a freeze: the pixels of a display, or the windows.
+priv struct Reading {
+    done: Obj
+    image: Obj
+    width: u64
+    height: u64
+    pixels: Vec<u8> = []
+    displays: Vec<pix.Rect> = []
+    windows: Vec<pix.WindowInfo> = []
+}
+
+pub shareable extern service Readers {
+    @c_symbol("pix_read") fn read() -> std.ffi.CFn<fn(u64) -> ()>
+}
+
+/// Does the job in `box`, and says so.
+@c_fn("pix_read")
+pub fn read(box: u64) {
+    provide { Screen } {
+        let pool = Rt.pool_push()
+        let job = std.hot.box_take<Reading>(box)
+        let done = job.done
+        if job.image.is_nil() {
+            job.windows = list_windows(job.displays, Rt.pid())
+        } else {
+            job.pixels = pixels_of(job.image, job.width, job.height)
+        }
+        std.hot.box_put(box, move job)
+        Rt.pool_pop(pool)
+        let _ = Gcd.signal(done)
+    }
+}
+
+/// `kCGImageAlphaPremultipliedFirst` in little-endian words: the screen's own order.
+pub const BLUE_FIRST: u32 = 2 | (2 << 12)
+/// `kCGImageAlphaPremultipliedLast`.
+const RED_FIRST: u32 = 1
+/// `kCGImageAlphaNoneSkipFirst` in little-endian words.
+pub const BLUE_FIRST_OPAQUE: u32 = 6 | (2 << 12)
+const BLEND_COPY: i32 = 17
+
+pub fn srgb() -> Obj needs { Cg, Fd } { Cg.color_space(ns("kCGColorSpaceSRGB")) }
+
+/// The pixels of `image` in sRGB, blue first.
+priv fn pixels_of(image: Obj, width: u64, height: u64) -> Vec<u8> needs { Cg, Fd } {
+    draw_pixels(image, width, height, BLUE_FIRST)
+}
+
+priv fn draw_pixels(image: Obj, width: u64, height: u64, order: u32) -> Vec<u8> needs { Cg, Fd } {
+    let pixels: Vec<u8> = Vec.filled(width * height * 4, 0)
+    let space = srgb()
+    if Cg.bitmap(mut pixels, width, height, 8, width * 4, space, order) is .Some(context) {
+        Cg.blend(context, BLEND_COPY)
+        Cg.draw(context, objc.CgRect.new(0.0, 0.0, width.to_f64(), height.to_f64()), image)
+        Cg.release(context)
+    }
+    Cg.release(space)
+    pixels
+}
+
+/// Freezes every display at once.
+pub fn freeze() -> Freeze needs { Screen, Readers } fails { CaptureError } {
+    let displays = active_displays()?
+    let done = Gcd.semaphore(0)
+    let boxes: Vec<u64> = []
+    for d in displays {
+        let box = std.hot.box_new_shared(Answer {})
+        boxes.push(box)
+        let block = Sc.answer() { o, e => answered(o, e, box, done) }
+        // As the screen shows it: a content filter leaves the shadows of windows out.
+        Sc.shoot(Sc.shots(), cg_rect(d.bounds), block)
+        objc.once_block_release(move block)
+    }
+    wait_for(done, displays.len())?
+
+    // The pixels of each display, and the windows, are read at the same time.
+    let read = Gcd.semaphore(0)
+    let jobs: Vec<u64> = []
+    let bounds: Vec<pix.Rect> = []
+    for i in 0..displays.len() {
+        let image = take_answer(boxes[i])?
+        let width = Cg.width(image)
+        let height = Cg.height(image)
+        displays[i].pixel_width = width.to_u32()
+        displays[i].pixel_height = height.to_u32()
+        displays[i].scale = (width.to_f64() / displays[i].bounds.width).max(1.0)
+        bounds.push(displays[i].bounds)
+        jobs.push(std.hot.box_new_shared(Reading { done: read, image, width, height }))
+    }
+    jobs.push(std.hot.box_new_shared(Reading { done: read, image: Obj.at(0), width: 0, height: 0, displays: move bounds }))
+    for job in jobs { Gcd.run(quick_queue(), job, Readers.read()) }
+    wait_for(read, jobs.len())?
+
+    let frozen: Vec<Frozen> = []
+    let next: u64 = 0
+    for display in move displays {
+        let job = std.hot.box_into_inner<Reading>(jobs[next])
+        frozen.push(Frozen { display: move display, image: job.image, pixels: move job.pixels })
+        next += 1
+    }
+    let last = std.hot.box_into_inner<Reading>(jobs[next])
+    Freeze { displays: move frozen, windows: move last.windows }
+}
+
+/// The window `id` alone, without its shadow and with what is behind it left clear. Fails if
+/// it is gone or another size.
+pub fn capture_window(id: u32, width: u32, height: u32) -> pix.Picture needs { Screen } fails { CaptureError } {
+    let content = shareable_content()?
+    defer Cg.release(content)
+    let windows = Sc.windows(content)
+    let wanted: Option<Obj> = .None
+    for i in 0..Fd.count(windows) {
+        let w = Fd.item(windows, i)
+        if Sc.window_id(w) == id { wanted = .Some(w) }
+    }
+    let .Some(window) = wanted else { fail CaptureError { reason: "窗口已经不在屏幕上" } }
+    let filter = Sc.only_window(Rt.alloc(Sc.filter()), window)
+    let config = Rt.new(Sc.config())
+    Sc.set_width(config, width.to_u64())
+    Sc.set_height(config, height.to_u64())
+    Sc.set_cursor(config, false)
+    Sc.set_no_shadow(config, true)
+    let done = Gcd.semaphore(0)
+    let box = std.hot.box_new_shared(Answer {})
+    let block = Sc.answer() { o, e => answered(o, e, box, done) }
+    Sc.shoot_filter(Sc.shots(), filter, config, block)
+    objc.once_block_release(move block)
+    Cg.release(filter)
+    Cg.release(config)
+    wait_for(done, 1)?
+    let image = take_answer(box)?
+    let w = Cg.width(image)
+    let h = Cg.height(image)
+    let pixels = draw_pixels(image, w, h, RED_FIRST)
+    Cg.release(image)
+    if w != width.to_u64() || h != height.to_u64() { fail CaptureError { reason: "窗口大小变了" } }
+    try { pix.Picture.from_premultiplied(width, height, move pixels)? } catch {
+        pix.PictureError { reason } => fail CaptureError { reason }
+    }
+}
+
+/// An area of a frozen display as a picture of its own.
+pub fn picture_of(f: Frozen, area: pix.PixelRect) -> pix.Picture fails { pix.PictureError } {
+    let p = pix.crop_pixels(f.view(), area, true)?
+    let _ = pix.swap_red_blue(mut p.raw.pixels)
+    p
+}

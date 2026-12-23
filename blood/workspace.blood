@@ -1,1 +1,1 @@
-Workspace { members: ["core", "bench"], toolchain: "0.0.19" }
+Workspace { members: ["core", "app", "bench"], toolchain: "0.0.19" }

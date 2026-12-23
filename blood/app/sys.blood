@@ -1,0 +1,209 @@
+/// The system functions and Objective-C methods the app calls.
+namespace app
+
+/// An Objective-C or Core Foundation object. It does not keep the object alive: what `alloc`,
+/// `new`, `copy` or a `Create` function returns is released by hand.
+@derive(Copy, Eq)
+@repr(transparent)
+pub struct Obj { priv raw: u64 }
+
+pub fn Obj.address(o: Obj) -> u64 { o.raw }
+
+/// The object at an address that a callback was given.
+pub fn Obj.at(address: u64) -> Obj { Obj { raw: address } }
+
+pub fn Obj.is_nil(o: Obj) -> bool { o.raw == 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct KeySpec { class: u32, kind: u32 }
+
+@derive(Copy)
+@repr(C)
+pub struct HotKeyId { signature: u32, id: u32 }
+
+/// Classes made at run time, and plain C.
+pub shareable extern service Rt {
+    fn new_class(parent: objc.ObjcClass, name: std.ffi.CStr, extra: u64) -> objc.ObjcClass = "objc_allocateClassPair"
+    fn add_ivar(c: objc.ObjcClass, name: std.ffi.CStr, size: u64, log2_align: u8, types: std.ffi.CStr) -> bool = "class_addIvar"
+    fn add_method(c: objc.ObjcClass, s: objc.ObjcSel, imp: u64, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn register(c: objc.ObjcClass) = "objc_registerClassPair"
+    fn sel(name: std.ffi.CStr) -> objc.ObjcSel = "sel_registerName"
+    fn set_ivar(o: Obj, name: std.ffi.CStr, value: u64) -> u64 = "object_setInstanceVariable"
+    fn get_ivar(o: Obj, name: std.ffi.CStr, mut value: u64) -> u64 = "object_getInstanceVariable"
+    fn pool_push() -> u64 = "objc_autoreleasePoolPush"
+    fn pool_pop(pool: u64) = "objc_autoreleasePoolPop"
+    @objc("respondsToSelector:") fn responds(o: Obj, s: objc.ObjcSel) -> bool
+    @objc("retain") fn retain(o: Obj) -> Obj
+    @objc("release") fn release(o: Obj)
+    @objc("alloc") fn alloc(c: objc.ObjcClass) -> Obj
+    @objc("init") fn init(o: Obj) -> Obj
+    @objc("new") fn new(c: objc.ObjcClass) -> Obj
+    @objc_class("NSObject") fn object_class() -> objc.ObjcClass
+    fn exit(code: i32) = "exit"
+    fn pid() -> i32 = "getpid"
+    /// The address of the first element.
+    fn address_of(@ptr data: [u8]) -> u64 = "pix_same_address"
+}
+
+/// Queues and semaphores.
+pub shareable extern service Gcd {
+    @c_symbol("_dispatch_main_q") fn main_queue() -> std.ffi.Ptr<u8>
+    fn global_queue(qos: i64, flags: u64) -> std.ffi.Ptr<u8> = "dispatch_get_global_queue"
+    fn run(q: std.ffi.Ptr<u8>, context: u64, work: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_async_f"
+    fn run_after(when: u64, q: std.ffi.Ptr<u8>, context: u64, work: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_after_f"
+    fn time(from: u64, nanoseconds: i64) -> u64 = "dispatch_time"
+    fn semaphore(count: i64) -> Obj = "dispatch_semaphore_create"
+    fn wait(s: Obj, until: u64) -> i64 = "dispatch_semaphore_wait"
+    fn signal(s: Obj) -> i64 = "dispatch_semaphore_signal"
+    fn release_object(o: Obj) = "dispatch_release"
+}
+
+/// Core Foundation and Core Graphics.
+pub shareable extern service Cg {
+    fn retain(o: Obj) -> Obj = "CFRetain"
+    fn release(o: Obj) = "CFRelease"
+    fn string_equal(a: Obj, b: Obj) -> bool = "CFEqual"
+    fn can_capture() -> bool = "CGPreflightScreenCaptureAccess"
+    fn ask_to_capture() -> bool = "CGRequestScreenCaptureAccess"
+    fn displays(most: u32, @ptr mut ids: [u32], mut count: u32) -> i32 = "CGGetActiveDisplayList"
+    fn display_bounds(id: u32) -> objc.CgRect = "CGDisplayBounds"
+    fn main_display() -> u32 = "CGMainDisplayID"
+    fn mirrored(id: u32) -> u32 = "CGDisplayMirrorsDisplay"
+    fn width(image: Obj) -> u64 = "CGImageGetWidth"
+    fn height(image: Obj) -> u64 = "CGImageGetHeight"
+    fn color_space(name: Obj) -> Obj = "CGColorSpaceCreateWithName"
+    fn bitmap(@ptr mut data: [u8], width: u64, height: u64, bits: u64, stride: u64, space: Obj, info: u32) -> Option<Obj> = "CGBitmapContextCreate"
+    fn blend(context: Obj, mode: i32) = "CGContextSetBlendMode"
+    fn draw(context: Obj, move r: objc.CgRect, image: Obj) = "CGContextDrawImage"
+    fn data(allocator: Option<Obj>, @ptr bytes: [u8], length: i64) -> Obj = "CFDataCreate"
+    fn provider(data: Obj) -> Obj = "CGDataProviderCreateWithCFData"
+    fn image(width: u64, height: u64, bits: u64, pixel_bits: u64, stride: u64, space: Obj, info: u32, provider: Obj, decode: Option<Obj>, smooth: bool, intent: i32) -> Obj = "CGImageCreate"
+    fn window_list(options: u32, relative: u32) -> Option<Obj> = "CGWindowListCopyWindowInfo"
+    fn event(source: Option<Obj>) -> Obj = "CGEventCreate"
+    fn event_location(event: Obj) -> objc.CgPoint = "CGEventGetLocation"
+    fn color(red: f64, green: f64, blue: f64, alpha: f64) -> Obj = "CGColorCreateSRGB"
+    fn path() -> Obj = "CGPathCreateMutable"
+    fn path_rect(path: Obj, transform: Option<Obj>, move r: objc.CgRect) = "CGPathAddRect"
+    fn trusted() -> bool = "AXIsProcessTrusted"
+    fn ask_trust(options: Obj) -> bool = "AXIsProcessTrustedWithOptions"
+    fn ax_system() -> Obj = "AXUIElementCreateSystemWide"
+    fn ax_timeout(e: Obj, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
+    fn ax_at(system: Obj, x: f32, y: f32, mut found: Option<Obj>) -> i32 = "AXUIElementCopyElementAtPosition"
+    fn ax_attribute(e: Obj, name: Obj, mut value: Option<Obj>) -> i32 = "AXUIElementCopyAttributeValue"
+    fn ax_point(value: Obj, kind: u32, mut p: objc.CgPoint) -> bool = "AXValueGetValue"
+    fn ax_size(value: Obj, kind: u32, mut s: objc.CgSize) -> bool = "AXValueGetValue"
+}
+
+/// Shortcuts that work in every app.
+pub extern service Keys {
+    fn target() -> Obj = "GetEventDispatcherTarget"
+    fn listen(target: Obj, handler: std.ffi.CFn<fn(u64, u64, u64) -> i32>, count: u64, kinds: KeySpec, user: u64, out: Option<Obj>) -> i32 = "InstallEventHandler"
+    fn take(key: u32, modifiers: u32, move id: HotKeyId, target: Obj, options: u32, mut out: Option<Obj>) -> i32 = "RegisterEventHotKey"
+    fn give_back(key: Obj) -> i32 = "UnregisterEventHotKey"
+}
+
+/// Foundation.
+pub shareable extern service Fd {
+    @objc_class("NSString") fn string_class() -> objc.ObjcClass
+    @objc("stringWithUTF8String:") fn string(c: objc.ObjcClass, s: std.ffi.CStr) -> Obj
+    @objc("UTF8String") fn utf8(s: Obj) -> Option<str>
+    @objc("isEqualToString:") fn same_string(a: Obj, b: Obj) -> bool
+    @objc("sizeWithAttributes:") fn text_size(s: Obj, attributes: Obj) -> objc.CgSize
+    @objc("count") fn count(o: Obj) -> u64
+    @objc("objectAtIndex:") fn item(o: Obj, i: u64) -> Obj
+    @objc("objectForKey:") fn value(o: Obj, key: Obj) -> Option<Obj>
+    @objc("intValue") fn int(o: Obj) -> i32
+    @objc("doubleValue") fn double(o: Obj) -> f64
+    @objc_class("NSMutableDictionary") fn dictionary_class() -> objc.ObjcClass
+    @objc("setObject:forKey:") fn put(o: Obj, value: Obj, key: Obj)
+    @objc_class("NSMutableArray") fn array_class() -> objc.ObjcClass
+    @objc("addObject:") fn add(o: Obj, value: Obj)
+    @objc_class("NSNumber") fn number_class() -> objc.ObjcClass
+    @objc("numberWithDouble:") fn number(c: objc.ObjcClass, v: f64) -> Obj
+    @objc("numberWithBool:") fn boolean(c: objc.ObjcClass, v: bool) -> Obj
+    @objc_class("NSData") fn data_class() -> objc.ObjcClass
+    @objc("dataWithBytes:length:") fn data(c: objc.ObjcClass, @ptr bytes: [u8], length: u64) -> Obj
+    @objc_class("NSURL") fn url_class() -> objc.ObjcClass
+    @objc("URLWithString:") fn url(c: objc.ObjcClass, s: Obj) -> Obj
+    @objc("fileURLWithPath:isDirectory:") fn file_url(c: objc.ObjcClass, s: Obj, folder: bool) -> Obj
+    @objc("path") fn path(url: Obj) -> Option<Obj>
+    @objc_class("NSBundle") fn bundle_class() -> objc.ObjcClass
+    @objc("mainBundle") fn main_bundle(c: objc.ObjcClass) -> Obj
+    @objc("bundlePath") fn bundle_path(b: Obj) -> Obj
+    @objc_class("NSUserDefaults") fn defaults_class() -> objc.ObjcClass
+    @objc("standardUserDefaults") fn defaults(c: objc.ObjcClass) -> Obj
+    @objc("setBool:forKey:") fn set_default(d: Obj, value: bool, key: Obj)
+    @objc_class("NSDateFormatter") fn formatter_class() -> objc.ObjcClass
+    @objc("setDateFormat:") fn set_date_format(f: Obj, s: Obj)
+    @objc("stringFromDate:") fn date_text(f: Obj, d: Obj) -> Obj
+    @objc_class("NSDate") fn date_class() -> objc.ObjcClass
+    @objc("date") fn now(c: objc.ObjcClass) -> Obj
+    @objc("localizedDescription") fn describe(e: Obj) -> Obj
+    @objc_class("NSMutableAttributedString") fn rich_class() -> objc.ObjcClass
+    @objc("initWithString:attributes:") fn init_rich(o: Obj, s: Obj, attributes: Obj) -> Obj
+    @objc("appendAttributedString:") fn append_rich(o: Obj, more: Obj)
+}
+
+/// ScreenCaptureKit.
+pub shareable extern service Sc {
+    @objc_class("SCScreenshotManager") fn shots() -> objc.ObjcClass
+    @objc("captureImageInRect:completionHandler:") fn shoot(c: objc.ObjcClass, move r: objc.CgRect, done: objc.OnceBlock<fn(Option<Obj>, Option<Obj>) -> ()>)
+    @objc("captureImageWithFilter:configuration:completionHandler:") fn shoot_filter(c: objc.ObjcClass, filter: Obj, config: Obj, done: objc.OnceBlock<fn(Option<Obj>, Option<Obj>) -> ()>)
+    @objc_class("SCShareableContent") fn content() -> objc.ObjcClass
+    @objc("getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:") fn list(c: objc.ObjcClass, exclude_desktop: bool, on_screen: bool, done: objc.OnceBlock<fn(Option<Obj>, Option<Obj>) -> ()>)
+    @objc_block("once") fn answer(f: (Option<Obj>, Option<Obj>) -> ()) -> objc.OnceBlock<fn(Option<Obj>, Option<Obj>) -> ()>
+    @objc("windows") fn windows(content: Obj) -> Obj
+    @objc("displays") fn displays(content: Obj) -> Obj
+    @objc("windowID") fn window_id(w: Obj) -> u32
+    @objc("displayID") fn display_id(d: Obj) -> u32
+    @objc_class("SCContentFilter") fn filter() -> objc.ObjcClass
+    @objc("initWithDesktopIndependentWindow:") fn only_window(f: Obj, w: Obj) -> Obj
+    @objc("initWithDisplay:excludingWindows:") fn whole_display(f: Obj, d: Obj, without: Obj) -> Obj
+    @objc("pointPixelScale") fn scale(f: Obj) -> f32
+    @objc_class("SCStreamConfiguration") fn config() -> objc.ObjcClass
+    @objc("setWidth:") fn set_width(c: Obj, v: u64)
+    @objc("setHeight:") fn set_height(c: Obj, v: u64)
+    @objc("setShowsCursor:") fn set_cursor(c: Obj, v: bool)
+    @objc("setIgnoreShadowsSingleWindow:") fn set_no_shadow(c: Obj, v: bool)
+}
+
+/// Core Animation.
+pub extern service Ca {
+    @objc_class("CATransaction") fn transaction() -> objc.ObjcClass
+    @objc("begin") fn begin(c: objc.ObjcClass)
+    @objc("commit") fn commit(c: objc.ObjcClass)
+    @objc("flush") fn flush(c: objc.ObjcClass)
+    @objc("setDisableActions:") fn disable_actions(c: objc.ObjcClass, v: bool)
+    @objc_class("CALayer") fn layer_class() -> objc.ObjcClass
+    @objc_class("CATextLayer") fn text_class() -> objc.ObjcClass
+    @objc_class("CAShapeLayer") fn shape_class() -> objc.ObjcClass
+    @objc("addSublayer:") fn add(l: Obj, child: Obj)
+    @objc("removeFromSuperlayer") fn remove(l: Obj)
+    @objc("setFrame:") fn set_frame(l: Obj, move r: objc.CgRect)
+    @objc("setHidden:") fn set_hidden(l: Obj, v: bool)
+    @objc("setContents:") fn set_contents(l: Obj, v: Option<Obj>)
+    @objc("setContentsScale:") fn set_scale(l: Obj, v: f64)
+    @objc("setContentsGravity:") fn set_gravity(l: Obj, v: Obj)
+    @objc("setMagnificationFilter:") fn set_magnification(l: Obj, v: Obj)
+    @objc("setBackgroundColor:") fn set_background(l: Obj, c: Obj)
+    @objc("setBorderColor:") fn set_border_color(l: Obj, c: Obj)
+    @objc("setBorderWidth:") fn set_border(l: Obj, v: f64)
+    @objc("setCornerRadius:") fn set_radius(l: Obj, v: f64)
+    @objc("setMasksToBounds:") fn set_clips(l: Obj, v: bool)
+    @objc("setGeometryFlipped:") fn set_flipped(l: Obj, v: bool)
+    @objc("setString:") fn set_text(l: Obj, s: Obj)
+    @objc("setFont:") fn set_font(l: Obj, f: Obj)
+    @objc("setFontSize:") fn set_font_size(l: Obj, v: f64)
+    @objc("setForegroundColor:") fn set_foreground(l: Obj, c: Obj)
+    @objc("setPath:") fn set_path(l: Obj, p: Obj)
+    @objc("setFillColor:") fn set_fill(l: Obj, c: Obj)
+    @objc("setShadowOpacity:") fn set_shadow_opacity(l: Obj, v: f32)
+    @objc("setShadowRadius:") fn set_shadow_radius(l: Obj, v: f64)
+    @objc("setShadowOffset:") fn set_shadow_offset(l: Obj, move v: objc.CgSize)
+    @objc_class("CABasicAnimation") fn animation_class() -> objc.ObjcClass
+    @objc("animationWithKeyPath:") fn animation(c: objc.ObjcClass, key: Obj) -> Obj
+    @objc("setFromValue:") fn set_from(a: Obj, v: Obj)
+    @objc("setDuration:") fn set_duration(a: Obj, v: f64)
+    @objc("addAnimation:forKey:") fn animate(l: Obj, a: Obj, key: Obj)
+}

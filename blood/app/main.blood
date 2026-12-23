@@ -1,0 +1,23 @@
+/// Pixpaste in Blood.
+namespace app
+
+@c_fn("pix_same_address")
+pub fn same_address(address: u64) -> u64 { address }
+
+fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    provide { Screen, Readers } {
+        if args.contains("--bench-capture") {
+            try {
+                std.sys.Stdio.write_out(bench_capture()?)?
+                return 0
+            } catch {
+                CaptureError { reason } => std.sys.Stdio.eprintln(reason)
+                std.sys.IoError { .. } => ()
+                pix.PictureError { reason } => std.sys.Stdio.eprintln(reason)
+            }
+            return 1
+        }
+    }
+    0
+}

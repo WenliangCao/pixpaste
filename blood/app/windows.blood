@@ -1,0 +1,69 @@
+/// The windows on the screen, front to back.
+namespace app
+
+/// On screen only, without the desktop's own.
+const VISIBLE_WINDOWS: u32 = 1 | 16
+/// From this layer on, windows cover the whole screen: cursors, screen savers.
+const COVER_LAYER: i32 = 1000
+const LEAST_WINDOW: f64 = 12.0
+
+priv fn number(d: Obj, key: str) -> Option<Obj> needs { Fd } { Fd.value(d, ns(key)) }
+
+/// The windows of other apps that can be selected, in global points. `displays` are the
+/// displays' bounds: a clear window over all of one, such as the Dock's, is left out.
+pub fn list_windows(displays: [pix.Rect], own_pid: i32) -> Vec<pix.WindowInfo> needs { Cg, Fd } {
+    let found: Vec<pix.WindowInfo> = []
+    let .Some(list) = Cg.window_list(VISIBLE_WINDOWS, 0) else { return found }
+    let server = ns("Window Server")
+    for i in 0..Fd.count(list) {
+        let d = Fd.item(list, i)
+        let .Some(id) = number(d, "kCGWindowNumber") else { continue }
+        let .Some(pid) = number(d, "kCGWindowOwnerPID") else { continue }
+        let .Some(layer) = number(d, "kCGWindowLayer") else { continue }
+        let .Some(b) = number(d, "kCGWindowBounds") else { continue }
+        let .Some(x) = number(b, "X") else { continue }
+        let .Some(y) = number(b, "Y") else { continue }
+        let .Some(w) = number(b, "Width") else { continue }
+        let .Some(h) = number(b, "Height") else { continue }
+        let alpha = if number(d, "kCGWindowAlpha") is .Some(a) { Fd.double(a) } else { 1.0 }
+        let shared = if number(d, "kCGWindowSharingState") is .Some(s) { Fd.int(s) != 0 } else { true }
+        let system = if number(d, "kCGWindowOwnerName") is .Some(o) { Fd.same_string(o, server) } else { false }
+        let info = pix.WindowInfo {
+            id: Fd.int(id).to_u32(),
+            pid: Fd.int(pid),
+            layer: Fd.int(layer),
+            bounds: pix.Rect.new(Fd.double(x), Fd.double(y), Fd.double(w), Fd.double(h)),
+            alpha,
+        }
+        if shared && !system && info.pid != own_pid && can_be_selected(info, displays) { found.push(info) }
+    }
+    Cg.release(list)
+    found
+}
+
+priv fn can_be_selected(w: pix.WindowInfo, displays: [pix.Rect]) -> bool {
+    if w.layer < 0 || w.layer >= COVER_LAYER || w.alpha <= 0.05 { return false }
+    if w.bounds.width < LEAST_WINDOW || w.bounds.height < LEAST_WINDOW { return false }
+    if w.layer > 0 {
+        for d in displays { if covers(w.bounds, d) { return false } }
+    }
+    true
+}
+
+priv fn covers(outer: pix.Rect, inner: pix.Rect) -> bool {
+    outer.x <= inner.x && outer.y <= inner.y && outer.right() >= inner.right() && outer.bottom() >= inner.bottom()
+}
+
+test "clear windows over a whole display are left out, other floating ones are not" {
+    let display = pix.Rect.new(0.0, 0.0, 1470.0, 956.0)
+    let small = pix.Rect.new(10.0, 20.0, 300.0, 300.0)
+    let of = pix.WindowInfo { id: 1, pid: 7, layer: 0, bounds: small }
+    assert can_be_selected(of, [display])
+    assert can_be_selected(pix.WindowInfo { layer: 3, ..of }, [display])
+    assert can_be_selected(pix.WindowInfo { bounds: display, ..of }, [display])
+    assert !can_be_selected(pix.WindowInfo { bounds: display, layer: 20, ..of }, [display])
+    assert !can_be_selected(pix.WindowInfo { layer: 2000, ..of }, [display])
+    assert !can_be_selected(pix.WindowInfo { layer: -5, ..of }, [display])
+    assert !can_be_selected(pix.WindowInfo { alpha: 0.0, ..of }, [display])
+    assert !can_be_selected(pix.WindowInfo { bounds: pix.Rect.new(0.0, 0.0, 4.0, 300.0), ..of }, [display])
+}
