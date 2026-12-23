@@ -1,0 +1,12 @@
+{"app":"rust","drag_cpu_ms":429.50895833333323,"drag_energy_mj":54.633189999999956,"drag_frame_times_ms":[],"drag_gpu_ms":15.702,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":0}
+{"app":"rust","drag_cpu_ms":420.03829166666662,"drag_energy_mj":43.428248000000053,"drag_frame_times_ms":[],"drag_gpu_ms":10.133208000000002,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":1}
+{"app":"rust","drag_cpu_ms":407.47870833333354,"drag_energy_mj":42.279249999999934,"drag_frame_times_ms":[],"drag_gpu_ms":14.475291999999996,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":2}
+{"app":"blood","drag_cpu_ms":230.39616666666672,"drag_energy_mj":20.56940000000003,"drag_frame_times_ms":[],"drag_gpu_ms":0,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":0}
+{"app":"blood","drag_cpu_ms":225.19650000000007,"drag_energy_mj":19.734751999999958,"drag_frame_times_ms":[],"drag_gpu_ms":0,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":1}
+{"app":"blood","drag_cpu_ms":232.4033750000001,"drag_energy_mj":19.456265999999914,"drag_frame_times_ms":[],"drag_gpu_ms":0,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":2}
+{"app":"blood","drag_cpu_ms":238.25054166666663,"drag_energy_mj":20.225305999999989,"drag_frame_times_ms":[],"drag_gpu_ms":0,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":0}
+{"app":"blood","drag_cpu_ms":227.6846250000001,"drag_energy_mj":19.611112999999989,"drag_frame_times_ms":[],"drag_gpu_ms":0,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":1}
+{"app":"blood","drag_cpu_ms":231.49412500000005,"drag_energy_mj":20.237071000000014,"drag_frame_times_ms":[],"drag_gpu_ms":0,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":2}
+{"app":"rust","drag_cpu_ms":431.53716666666674,"drag_energy_mj":53.896079000000043,"drag_frame_times_ms":[],"drag_gpu_ms":16.571666,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":0}
+{"app":"rust","drag_cpu_ms":418.73545833333333,"drag_energy_mj":43.471817999999985,"drag_frame_times_ms":[],"drag_gpu_ms":12.008499999999998,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":1}
+{"app":"rust","drag_cpu_ms":406.54295833333344,"drag_energy_mj":41.469360999999935,"drag_frame_times_ms":[],"drag_gpu_ms":12.262292000000002,"highlight_ms":[],"kind":"smooth","pointer_reaction_ms":[],"run":2}

@@ -1,0 +1,270 @@
+blood	1	edges 2560x1664	438.834	410.958
+blood	1	edges-plain 2560x1664	3086.375	2936.5
+blood	1	query x1000 2560x1664	11281.416	11013.167
+blood	1	magnifier x1000 2560x1664	107.083	104.0
+blood	1	edges 5120x2880	1565.458	1438.542
+blood	1	edges-plain 5120x2880	10593.208	10311.167
+blood	1	query x1000 5120x2880	14006.666	13764.084
+blood	1	magnifier x1000 5120x2880	93.5	89.0
+blood	1	edges real0	602.75	563.583
+blood	1	bgra-to-rgba real0	304.834	260.042
+blood	1	crop real0	153.875	117.5
+blood	1	mosaic real0	2296.709	2144.625
+blood	1	png real0	8459.583	8319.25
+blood	1	png-bytes real0	97661	0
+blood	1	jpeg real0	4960.958	4885.875
+blood	1	jpeg-bytes real0	167285	0
+blood	1	tiff real0	18226.75	18053.083
+blood	1	tiff-bytes real0	151888	0
+blood	1	edges real1	613.541	590.25
+blood	1	bgra-to-rgba real1	278.541	263.792
+blood	1	crop real1	119.584	108.542
+blood	1	mosaic real1	2280.125	2140.083
+blood	1	png real1	31588.416	31185.041
+blood	1	png-bytes real1	1775812	0
+blood	1	jpeg real1	5403.25	5293.167
+blood	1	jpeg-bytes real1	181959	0
+blood	1	tiff real1	29229.584	29057.209
+blood	1	tiff-bytes real1	4490386	0
+rust	1	edges 2560x1664	1354.625	1316.5
+rust	1	query x1000 2560x1664	8364.125	8241.958
+rust	1	magnifier x1000 2560x1664	208.417	202.25
+rust	1	edges 5120x2880	4744.583	4632.375
+rust	1	query x1000 5120x2880	10570.208	10423
+rust	1	magnifier x1000 5120x2880	208.292	207.75
+rust	1	edges real0	1788.875	1741.416
+rust	1	bgra-to-rgba real0	428.584	405.792
+rust	1	crop real0	126.208	121.042
+rust	1	mosaic real0	1039.417	983.416
+rust	1	png real0	2252.375	2175.666
+rust	1	png-bytes real0	146888	0
+rust	1	jpeg real0	9311.25	9192.25
+rust	1	jpeg-bytes real0	167795	0
+rust	1	tiff real0	21845.333	21190.625
+rust	1	tiff-bytes real0	152103	0
+rust	1	edges real1	1785.458	1732.459
+rust	1	bgra-to-rgba real1	428.125	405.25
+rust	1	crop real1	146.25	136.416
+rust	1	mosaic real1	990.208	967.833
+rust	1	png real1	9374.25	9073.875
+rust	1	png-bytes real1	2039594	0
+rust	1	jpeg real1	10238.917	10174.584
+rust	1	jpeg-bytes real1	193929	0
+rust	1	tiff real1	57964.667	57612.792
+rust	1	tiff-bytes real1	4496344	0
+blood	2	edges 2560x1664	402.667	384.583
+blood	2	edges-plain 2560x1664	3046.5	2985.125
+blood	2	query x1000 2560x1664	11458.334	11207.625
+blood	2	magnifier x1000 2560x1664	91.208	90.334
+blood	2	edges 5120x2880	1555.166	1454.333
+blood	2	edges-plain 5120x2880	10603.417	10415.708
+blood	2	query x1000 5120x2880	14034.834	13722.292
+blood	2	magnifier x1000 5120x2880	93.375	88.0
+blood	2	edges real0	585.166	568.584
+blood	2	bgra-to-rgba real0	290.125	270.584
+blood	2	crop real0	115.834	112.708
+blood	2	mosaic real0	2330.25	2180.375
+blood	2	png real0	8574.916	8447.583
+blood	2	png-bytes real0	97661	0
+blood	2	jpeg real0	5007.833	4950.875
+blood	2	jpeg-bytes real0	167285	0
+blood	2	tiff real0	18496.417	18229.333
+blood	2	tiff-bytes real0	151888	0
+blood	2	edges real1	620.333	598.75
+blood	2	bgra-to-rgba real1	296.417	271.666
+blood	2	crop real1	151.875	119.0
+blood	2	mosaic real1	2335.417	2194.917
+blood	2	png real1	31926.583	31549.042
+blood	2	png-bytes real1	1775812	0
+blood	2	jpeg real1	5486.166	5384.25
+blood	2	jpeg-bytes real1	181959	0
+blood	2	tiff real1	29674.75	29339.834
+blood	2	tiff-bytes real1	4490386	0
+rust	2	edges 2560x1664	1359.875	1320.875
+rust	2	query x1000 2560x1664	8373.958	8250.667
+rust	2	magnifier x1000 2560x1664	202.125	200.541
+rust	2	edges 5120x2880	4786.541	4696.125
+rust	2	query x1000 5120x2880	10555.125	10414
+rust	2	magnifier x1000 5120x2880	209.833	208.417
+rust	2	edges real0	1807.25	1759.042
+rust	2	bgra-to-rgba real0	455.416	407.209
+rust	2	crop real0	140.708	127.083
+rust	2	mosaic real0	991	977.292
+rust	2	png real0	2261.667	2205.042
+rust	2	png-bytes real0	146888	0
+rust	2	jpeg real0	9336.333	9236.417
+rust	2	jpeg-bytes real0	167795	0
+rust	2	tiff real0	21694.083	21486.291
+rust	2	tiff-bytes real0	152103	0
+rust	2	edges real1	1792.083	1755.209
+rust	2	bgra-to-rgba real1	420.167	404.917
+rust	2	crop real1	149.959	134.541
+rust	2	mosaic real1	1003.958	967.125
+rust	2	png real1	9564	9422.667
+rust	2	png-bytes real1	2039594	0
+rust	2	jpeg real1	10249.791	10178.25
+rust	2	jpeg-bytes real1	193929	0
+rust	2	tiff real1	58437.458	57904.167
+rust	2	tiff-bytes real1	4496344	0
+blood	3	edges 2560x1664	396.667	384.458
+blood	3	edges-plain 2560x1664	3077.25	3026.083
+blood	3	query x1000 2560x1664	11402.208	11225.459
+blood	3	magnifier x1000 2560x1664	96.083	90.625
+blood	3	edges 5120x2880	1533.667	1471.25
+blood	3	edges-plain 5120x2880	10889.167	10522.917
+blood	3	query x1000 5120x2880	13939.292	13757.084
+blood	3	magnifier x1000 5120x2880	97.125	96.042
+blood	3	edges real0	606.625	572.709
+blood	3	bgra-to-rgba real0	280.708	263.125
+blood	3	crop real0	128.0	118.958
+blood	3	mosaic real0	2320.833	2200.084
+blood	3	png real0	8613.667	8439.791
+blood	3	png-bytes real0	97661	0
+blood	3	jpeg real0	5018.791	4961.084
+blood	3	jpeg-bytes real0	167285	0
+blood	3	tiff real0	18673.208	18311.292
+blood	3	tiff-bytes real0	151888	0
+blood	3	edges real1	622.416	603.0
+blood	3	bgra-to-rgba real1	289.875	268.0
+blood	3	crop real1	154.5	120.5
+blood	3	mosaic real1	2328.583	2204.833
+blood	3	png real1	32139.917	31947.209
+blood	3	png-bytes real1	1775812	0
+blood	3	jpeg real1	5469.542	5366.541
+blood	3	jpeg-bytes real1	181959	0
+blood	3	tiff real1	29703.625	29497.542
+blood	3	tiff-bytes real1	4490386	0
+rust	3	edges 2560x1664	1372.042	1350.041
+rust	3	query x1000 2560x1664	8304.75	8181.708
+rust	3	magnifier x1000 2560x1664	201.916	200.791
+rust	3	edges 5120x2880	4753.75	4691.916
+rust	3	query x1000 5120x2880	10471.958	10322.25
+rust	3	magnifier x1000 5120x2880	201.416	200.916
+rust	3	edges real0	1817.417	1784.208
+rust	3	bgra-to-rgba real0	439.917	407.916
+rust	3	crop real0	142.5	130.208
+rust	3	mosaic real0	993	972.916
+rust	3	png real0	2241.833	2180
+rust	3	png-bytes real0	146888	0
+rust	3	jpeg real0	9316.708	9264.833
+rust	3	jpeg-bytes real0	167795	0
+rust	3	tiff real0	21765.375	21441.708
+rust	3	tiff-bytes real0	152103	0
+rust	3	edges real1	1788.792	1767.666
+rust	3	bgra-to-rgba real1	419.542	408.792
+rust	3	crop real1	136.875	125.167
+rust	3	mosaic real1	1003.209	967.459
+rust	3	png real1	9528.083	9146.625
+rust	3	png-bytes real1	2039594	0
+rust	3	jpeg real1	10310.875	10228.291
+rust	3	jpeg-bytes real1	193929	0
+rust	3	tiff real1	58566.541	58080.166
+rust	3	tiff-bytes real1	4496344	0
+blood	4	edges 2560x1664	402.167	393.458
+blood	4	edges-plain 2560x1664	3063.042	3025.291
+blood	4	query x1000 2560x1664	11597.666	11223.375
+blood	4	magnifier x1000 2560x1664	103.25	94.375
+blood	4	edges 5120x2880	1516.292	1444.875
+blood	4	edges-plain 5120x2880	10714.125	10538.042
+blood	4	query x1000 5120x2880	14154.542	13753.667
+blood	4	magnifier x1000 5120x2880	90.791	89.292
+blood	4	edges real0	593.167	575.708
+blood	4	bgra-to-rgba real0	280.375	264.917
+blood	4	crop real0	126.0	119.792
+blood	4	mosaic real0	2285.958	2202.667
+blood	4	png real0	8554.0	8354.708
+blood	4	png-bytes real0	97661	0
+blood	4	jpeg real0	5005.542	4963.167
+blood	4	jpeg-bytes real0	167285	0
+blood	4	tiff real0	19150.291	18837.084
+blood	4	tiff-bytes real0	151888	0
+blood	4	edges real1	628.625	608.5
+blood	4	bgra-to-rgba real1	287.875	267.75
+blood	4	crop real1	152.75	118.458
+blood	4	mosaic real1	2320.709	2178.083
+blood	4	png real1	31869.958	31588.083
+blood	4	png-bytes real1	1775812	0
+blood	4	jpeg real1	5452.458	5382.292
+blood	4	jpeg-bytes real1	181959	0
+blood	4	tiff real1	30300.458	30177.333
+blood	4	tiff-bytes real1	4490386	0
+rust	4	edges 2560x1664	1377.042	1350.667
+rust	4	query x1000 2560x1664	8411.75	8243.375
+rust	4	magnifier x1000 2560x1664	208.666	207.417
+rust	4	edges 5120x2880	4783.75	4686.125
+rust	4	query x1000 5120x2880	10591.959	10431.375
+rust	4	magnifier x1000 5120x2880	213.875	208.416
+rust	4	edges real0	1799.125	1775.667
+rust	4	bgra-to-rgba real0	432.542	408
+rust	4	crop real0	142.792	124.834
+rust	4	mosaic real0	994.792	967.334
+rust	4	png real0	2224.708	2154.875
+rust	4	png-bytes real0	146888	0
+rust	4	jpeg real0	9353.916	9235.625
+rust	4	jpeg-bytes real0	167795	0
+rust	4	tiff real0	21823	21351.625
+rust	4	tiff-bytes real0	152103	0
+rust	4	edges real1	1786.875	1773.125
+rust	4	bgra-to-rgba real1	422.958	405.833
+rust	4	crop real1	140.541	138
+rust	4	mosaic real1	999	972.458
+rust	4	png real1	9572.583	9424
+rust	4	png-bytes real1	2039594	0
+rust	4	jpeg real1	10314.166	10219.208
+rust	4	jpeg-bytes real1	193929	0
+rust	4	tiff real1	58825.125	58486.208
+rust	4	tiff-bytes real1	4496344	0
+blood	5	edges 2560x1664	402.125	391.583
+blood	5	edges-plain 2560x1664	3073.208	3025.958
+blood	5	query x1000 2560x1664	11433.667	11310.417
+blood	5	magnifier x1000 2560x1664	107.0	89.375
+blood	5	edges 5120x2880	1538.084	1459.583
+blood	5	edges-plain 5120x2880	10810.75	10588.5
+blood	5	query x1000 5120x2880	13946.625	13788.333
+blood	5	magnifier x1000 5120x2880	106.667	89.958
+blood	5	edges real0	589.75	572.0
+blood	5	bgra-to-rgba real0	287.292	265.667
+blood	5	crop real0	137.583	122.0
+blood	5	mosaic real0	2327.75	2201.333
+blood	5	png real0	8590.083	8483.584
+blood	5	png-bytes real0	97661	0
+blood	5	jpeg real0	5061.25	4963.459
+blood	5	jpeg-bytes real0	167285	0
+blood	5	tiff real0	19259.917	18881.792
+blood	5	tiff-bytes real0	151888	0
+blood	5	edges real1	621.5	609.209
+blood	5	bgra-to-rgba real1	292.625	265.208
+blood	5	crop real1	122.792	116.0
+blood	5	mosaic real1	2325.125	2195.5
+blood	5	png real1	31879.417	31631.625
+blood	5	png-bytes real1	1775812	0
+blood	5	jpeg real1	5481.25	5419.583
+blood	5	jpeg-bytes real1	181959	0
+blood	5	tiff real1	30519.833	30143.791
+blood	5	tiff-bytes real1	4490386	0
+rust	5	edges 2560x1664	1376.584	1356.125
+rust	5	query x1000 2560x1664	8376.542	8203.5
+rust	5	magnifier x1000 2560x1664	207.041	201
+rust	5	edges 5120x2880	4791.25	4707.125
+rust	5	query x1000 5120x2880	10487.708	10344.583
+rust	5	magnifier x1000 5120x2880	202.333	201.458
+rust	5	edges real0	1797.958	1778.834
+rust	5	bgra-to-rgba real0	411.75	406.167
+rust	5	crop real0	145.375	123.333
+rust	5	mosaic real0	993.334	975.416
+rust	5	png real0	2239.084	2149.458
+rust	5	png-bytes real0	146888	0
+rust	5	jpeg real0	9298.25	9246.417
+rust	5	jpeg-bytes real0	167795	0
+rust	5	tiff real0	21761.541	21441.75
+rust	5	tiff-bytes real0	152103	0
+rust	5	edges real1	1794.167	1773.917
+rust	5	bgra-to-rgba real1	491.083	407.25
+rust	5	crop real1	145.375	126.875
+rust	5	mosaic real1	1003	971.208
+rust	5	png real1	9687.5	9500.167
+rust	5	png-bytes real1	2039594	0
+rust	5	jpeg real1	10301.458	10207.084
+rust	5	jpeg-bytes real1	193929	0
+rust	5	tiff real1	58903.833	58370.709
+rust	5	tiff-bytes real1	4496344	0
