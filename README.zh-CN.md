@@ -86,8 +86,8 @@ cargo test --workspace
 # 运行
 cargo run --release
 
-# 打包应用；用固定的证书签名，重新打包后权限才不会失效
-nsh package --target macos --sign "Apple Development"
+# 打包应用；用正式版的证书签名，才能共用已安装版本的权限
+nsh package --target macos --sign "Developer ID Application"
 
 # 性能测试
 cargo run --release -p pixpaste-core --example bench_core

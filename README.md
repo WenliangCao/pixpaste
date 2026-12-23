@@ -86,8 +86,8 @@ cargo test --workspace
 # Run it
 cargo run --release
 
-# Package the app; a stable certificate keeps the permissions between builds
-nsh package --target macos --sign "Apple Development"
+# Package the app; the release's certificate lets it share the permissions of an installed release
+nsh package --target macos --sign "Developer ID Application"
 
 # Benchmarks
 cargo run --release -p pixpaste-core --example bench_core

@@ -68,7 +68,7 @@
 ## 复现
 
 ```bash
-nsh package --target macos --sign "Apple Development"
+nsh package --target macos --sign "Developer ID Application"
 benchmarks/snipaste/versions.sh 输出目录
 python3 benchmarks/snipaste/versions.py 输出目录
 ```
