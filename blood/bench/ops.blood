@@ -1,0 +1,86 @@
+/// Times the core's operations. `bench_ops.rs` does the same for Rust.
+///
+/// Arguments: triples of width, height and a file of raw pixels, blue first.
+namespace ops
+
+priv struct Report { text: str }
+
+/// Prints the median and the least of `runs` in microseconds.
+priv fn Report.time(mut r: Report, name: str, runs: u64, f: () -> u64) {
+    let took: Vec<u64> = []
+    let sink: u64 = 0
+    for _ in 0..runs {
+        let start = std.perf.now_ns()
+        sink = sink.wrapping_add(f().black_box())
+        took.push(std.perf.now_ns() - start)
+    }
+    let _ = sink.black_box()
+    took.sort()
+    r.text.push("$name\t${took[runs / 2].to_f64() / 1000.0}\t${took[0].to_f64() / 1000.0}\n")
+}
+
+priv fn synthetic(mut r: Report, w: u32, h: u32) {
+    let frame = pixbench.desktop(w, h)
+    let size = "${w}x$h"
+    r.time("edges $size", 60) { => pix.EdgeIndex.build(frame.pixels(), 2.0).memory_bytes() }
+    r.time("edges-plain $size", 60) { => pixbench.plain_edges(frame.pixels(), 2).len() }
+    let bounds = pix.Rect.new(0.0, 0.0, w.to_f64() / 2.0, h.to_f64() / 2.0)
+    let display = pix.Display { id: 1, name: "", bounds, scale: 2.0, pixel_width: w, pixel_height: h }
+    let detector = pix.Detector.new(move display, [pix.WindowInfo { id: 1, pid: 42, layer: 0, bounds }])
+    detector.edges = .Some(pix.EdgeIndex.build(frame.pixels(), 2.0))
+    r.time("query x1000 $size", 60) { =>
+        let found: u64 = 0
+        for i in 0..1000u32 {
+            let at = pix.Point.new(bounds.width * 0.35 + (i % 7).to_f64(), bounds.height * 0.32 + (i % 5).to_f64())
+            found += detector.query(at, [], frame.pixels(), pix.Detection {}).len()
+        }
+        found
+    }
+    r.time("magnifier x1000 $size", 60) { =>
+        let sum: u64 = 0
+        for i in 0..1000u32 { sum += frame.pixels().loupe(w / 2 + i % 16, h / 2 + i % 16).center.r.to_u64() }
+        sum
+    }
+}
+
+priv fn encoded(p: pix.Picture, format: pix.Format) -> u64 { (p.encode(format, 2.0, 92) ?? []).len() }
+
+priv fn real(mut r: Report, name: str, w: u32, h: u32, data: Vec<u8>) needs { std.tasks.Tasks } fails { pix.PictureError } {
+    let source = pix.Pixels { data, width: w, height: h, stride: w.to_u64() * 4 }
+    r.time("edges $name", 60) { => pix.EdgeIndex.build(source, 2.0).memory_bytes() }
+    let took: Vec<u64> = []
+    for _ in 0..60u32 {
+        let copy = data.clone()
+        let start = std.perf.now_ns()
+        let p = pix.Picture.from_bgra(w, h, move copy)?
+        took.push(std.perf.now_ns() - start)
+        let _ = p.raw.pixels.len().black_box()
+    }
+    took.sort()
+    r.text.push("bgra-to-rgba $name\t${took[30].to_f64() / 1000.0}\t${took[0].to_f64() / 1000.0}\n")
+    let shot = pix.Picture.from_bgra(w, h, data.clone())?
+    let area = pix.PixelRect.new(w / 8, h / 8, 1600, 1200)
+    r.time("crop $name", 60) { => if (try shot.crop(area)).ok() is .Some(p) { p.raw.pixels.len() } else { 0 } }
+    let part = shot.crop(area)?
+    r.time("mosaic $name", 60) { => if (try pix.mosaic(part.view(), pix.PixelRect.new(0, 0, 1600, 1200), 16, 9)).ok() is .Some(p) { p.raw.pixels.len() } else { 0 } }
+    for (format, label) in [(pix.Format.Png, "png"), (pix.Format.Jpeg, "jpeg"), (pix.Format.Tiff, "tiff")] {
+        r.time("$label $name", 20) { => encoded(part, format) }
+        r.text.push("$label-bytes $name\t${encoded(part, format)}\t0\n")
+    }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, pix.PictureError, std.Malformed, std.Overflow } {
+    let r = Report { text: "" }
+    synthetic(mut r, 2560, 1664)
+    synthetic(mut r, 5120, 2880)
+    let args = std.os.args()
+    provide { std.tasks.PoolTasks } {
+        for i in 0..args.len() / 3 {
+            let w = std.text.parse_u64(args[i * 3])?.to_u32()
+            let h = std.text.parse_u64(args[i * 3 + 1])?.to_u32()
+            let data = std.sys.Fs.read(args[i * 3 + 2])?
+            real(mut r, "real$i", w, h, data)?
+        }
+    }
+    std.sys.Stdio.write_out(r.text)?
+}

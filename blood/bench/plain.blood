@@ -1,0 +1,46 @@
+/// The edge index written as the Rust version is, without vectors by hand, to see what the
+/// compiler makes of it.
+namespace pixbench
+
+@inline(always)
+priv fn apart(row: [u8], a: u64, other: [u8], b: u64) -> bool {
+    let most: u8 = 0
+    for k in 0..3 {
+        let p = row[a + k]
+        let q = other[b + k]
+        most = std.num.max(most, if p > q { p - q } else { q - p })
+    }
+    most >= 14
+}
+
+/// The words of both directions, rows first.
+@overflow(wrap)
+pub fn plain_edges(source: pix.Pixels, step: u64) -> Vec<u64> {
+    let grid_w = source.width.to_u64() / step
+    let grid_h = source.height.to_u64() / step
+    let across = (grid_w + 63) / 64
+    let down = (grid_h + 63) / 64
+    let first_column = grid_h * across
+    let words: Vec<u64> = Vec.filled(first_column + grid_w * down, 0)
+    let columns: Vec<u64> = Vec.filled(grid_w, 0)
+    let row: Vec<u8> = Vec.filled(grid_w * 4, 0)
+    let above: Vec<u8> = Vec.filled(grid_w * 4, 0)
+    for y in 0..grid_h {
+        let from: [u8] = source.data[y * step * source.stride..]
+        for x in 0..grid_w {
+            for k in 0..4 { row[x * 4 + k] = from[x * step * 4 + k] }
+        }
+        for x in 0..grid_w {
+            if y > 0 && apart(row, x * 4, above, x * 4) { words[y * across + x / 64] = words[y * across + x / 64] | (1 << (x % 64)) }
+            if x > 0 && apart(row, x * 4, row, x * 4 - 4) { columns[x] = columns[x] | (1 << (y % 64)) }
+        }
+        if y % 64 == 63 || y == grid_h - 1 {
+            for x in 0..grid_w {
+                words[first_column + x * down + y / 64] = columns[x]
+                columns[x] = 0
+            }
+        }
+        std.mem.swap(mut row, mut above)
+    }
+    words
+}
