@@ -1,0 +1,161 @@
+/// What one display's capture overlay shows: the selection, and the candidates under the
+/// pointer.
+namespace pix
+
+/// How far a candidate may shift between two pointer positions and still be the same one.
+const SAME_CANDIDATE: f64 = 4.0
+
+pub struct Overlay {
+    selection: Selection
+    detector: Detector
+    candidates: Vec<Candidate>
+    chosen: u64
+    /// Whether the user chose it, rather than it being the one suggested first.
+    picked: bool
+    pointer_inside: bool
+    /// Whether a drag in the selection covers an area with a mosaic.
+    mosaic_tool: bool
+    /// Where the mosaic being dragged out started, and where the pointer is.
+    mosaic_drag: Option<(Point, Point)>
+}
+
+pub fn Overlay.new(move display: Display, windows: [WindowInfo], pointer: Point) -> Overlay {
+    let bounds = display.local_bounds()
+    let scale = display.scale
+    Overlay {
+        selection: Selection.new(bounds, scale, pointer),
+        detector: Detector.new(move display, windows),
+        candidates: [],
+        chosen: 0,
+        picked: false,
+        pointer_inside: bounds.contains(pointer),
+        mosaic_tool: false,
+        mosaic_drag: .None,
+    }
+}
+
+/// Takes the windows; they show with the next [[Overlay.refresh]].
+pub fn Overlay.set_windows(mut o: Overlay, windows: [WindowInfo]) {
+    o.detector.set_windows(windows)
+    // What was suggested without them no longer counts.
+    o.candidates.clear()
+}
+
+/// Turns the mosaic tool on or off. It works only on a settled selection.
+pub fn Overlay.toggle_mosaic(mut o: Overlay) {
+    o.mosaic_tool = !o.mosaic_tool && o.selection.is_settled()
+    o.mosaic_drag = .None
+}
+
+/// A press with the mosaic tool inside the selection starts a mosaic and returns `true`.
+pub fn Overlay.begin_mosaic(mut o: Overlay, at: Point) -> bool {
+    if o.mosaic_tool && o.selection.is_settled() && o.selection.holds(at) {
+        o.mosaic_drag = .Some((at, at))
+        o.selection.cursor = at
+    }
+    o.is_drawing_mosaic()
+}
+
+pub fn Overlay.is_drawing_mosaic(o: Overlay) -> bool { o.mosaic_drag is .Some(_) }
+
+pub fn Overlay.drag_mosaic(mut o: Overlay, to: Point) {
+    if o.mosaic_drag is .Some(drag) {
+        o.mosaic_drag = .Some((drag.0, to))
+        o.selection.cursor = to
+    }
+}
+
+/// The area being dragged out, inside the selection and on whole pixels.
+pub fn Overlay.mosaic_draft(o: Overlay) -> Option<Rect> {
+    let drag = o.mosaic_drag?
+    let selected = o.selection.rect?
+    let clipped = Rect.from_points(drag.0, drag.1).intersect(selected)?
+    clipped.snap_to_pixels(o.selection.scale).intersect(selected)
+}
+
+/// The press ended: the area to cover, if it is at least a point on each side.
+pub fn Overlay.end_mosaic(mut o: Overlay) -> Option<Rect> {
+    let draft = o.mosaic_draft()
+    o.mosaic_drag = .None
+    if draft is .Some(r) && r.width >= 1.0 && r.height >= 1.0 { draft } else { .None }
+}
+
+/// Escape or a right click. The tool goes off with the selection.
+pub fn Overlay.cancel(mut o: Overlay) -> Action {
+    let action = o.selection.cancel()
+    if o.selection.is_hovering() {
+        o.mosaic_tool = false
+        o.mosaic_drag = .None
+    }
+    action
+}
+
+pub fn Overlay.cursor_shape(o: Overlay) -> Cursor {
+    if o.is_drawing_mosaic() || (o.mosaic_tool && o.selection.holds(o.selection.cursor)) {
+        .Crosshair
+    } else {
+        o.selection.cursor_shape()
+    }
+}
+
+/// The pointer came over the display or left it. Without it nothing is suggested.
+pub fn Overlay.set_pointer_inside(mut o: Overlay, inside: bool) {
+    o.pointer_inside = inside
+    if !inside {
+        o.candidates.clear()
+        o.chosen = 0
+        o.picked = false
+        o.selection.suggested = .None
+    }
+}
+
+pub fn Overlay.shows_magnifier(o: Overlay) -> bool { o.pointer_inside && o.selection.shows_magnifier() }
+
+/// Looks up the candidates under the pointer again. The one in use stays chosen while the
+/// pointer is inside it; otherwise the window is, or the innermost one where there is no
+/// window. The whole display, which the pointer never leaves, stays only if picked.
+pub fn Overlay.refresh(mut o: Overlay, elements: [Rect], source: Pixels, on: Detection) {
+    if !o.selection.is_hovering() || !o.pointer_inside { return }
+    let previous: Option<Rect> = .None
+    if o.candidate() is .Some(c) {
+        if o.picked || c.source != Source.Display { previous = .Some(c.rect) }
+    }
+    o.candidates = o.detector.query(o.selection.cursor, elements, source, on)
+    let kept: Option<u64> = .None
+    if previous is .Some(rect) {
+        kept = o.candidates.find_index { c => c.rect.approx_eq(rect, SAME_CANDIDATE) }
+    }
+    o.picked = o.picked && kept is .Some(_)
+    o.chosen = kept ?? o.candidates.find_index { c => c.source == Source.Window } ?? 0
+    o.suggest()
+}
+
+/// Moves the choice `by` candidates outwards, around the ends.
+pub fn Overlay.cycle(mut o: Overlay, by: i64) {
+    if o.selection.is_hovering() && !o.candidates.is_empty() {
+        let count = o.candidates.len().to_i64()
+        o.chosen = (o.chosen.to_i64() + by).rem_floor(count).to_u64()
+        o.picked = true
+        o.suggest()
+    }
+}
+
+/// The size shown at the rectangle in pixels, with what was detected while hovering.
+pub fn Overlay.size_label(o: Overlay) -> Option<str> {
+    let shown = o.selection.shown()?
+    let p = o.detector.display.pixels_of(shown)
+    let size = "${p.width} × ${p.height}"
+    if !o.selection.is_hovering() { return .Some(size) }
+    let source: Source = .Display
+    if o.candidate() is .Some(c) { source = c.source }
+    let count = o.candidates.len()
+    .Some(if count <= 1 { "${source.label()} · $size" } else { "${source.label()} · $size  ${o.chosen + 1}/$count" })
+}
+
+pub fn Overlay.candidate(o: Overlay) -> Option<Candidate> {
+    if o.chosen < o.candidates.len() { .Some(o.candidates[o.chosen]) } else { .None }
+}
+
+priv fn Overlay.suggest(mut o: Overlay) {
+    o.selection.suggested = if o.candidate() is .Some(c) { .Some(c.rect) } else { .None }
+}

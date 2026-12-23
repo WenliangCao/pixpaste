@@ -1,0 +1,218 @@
+/// Points and pixels. Global coordinates are in points from the primary display's top left
+/// corner, `y` growing downwards; displays left of or above it have negative origins.
+namespace pix
+
+@derive(Copy, Eq, Show)
+pub struct Point { x: f64 = 0.0, y: f64 = 0.0 }
+
+@derive(Copy, Eq, Show)
+pub struct Size { width: f64 = 0.0, height: f64 = 0.0 }
+
+@derive(Copy, Eq, Show)
+pub struct Rect { x: f64 = 0.0, y: f64 = 0.0, width: f64 = 0.0, height: f64 = 0.0 }
+
+/// A rectangle in a display's own pixels.
+@derive(Copy, Eq, Show)
+pub struct PixelRect { x: u32 = 0, y: u32 = 0, width: u32 = 0, height: u32 = 0 }
+
+pub fn Point.new(x: f64, y: f64) -> Point { Point { x, y } }
+
+pub fn Point.distance_sq(a: Point, b: Point) -> f64 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    dx * dx + dy * dy
+}
+
+pub fn Size.new(width: f64, height: f64) -> Size { Size { width, height } }
+
+pub fn Rect.new(x: f64, y: f64, width: f64, height: f64) -> Rect { Rect { x, y, width, height } }
+
+/// The rectangle between two corners, whichever way they lie.
+pub fn Rect.from_points(a: Point, b: Point) -> Rect {
+    let x = a.x.min(b.x)
+    let y = a.y.min(b.y)
+    Rect.new(x, y, a.x.max(b.x) - x, a.y.max(b.y) - y)
+}
+
+pub fn Rect.right(r: Rect) -> f64 { r.x + r.width }
+
+pub fn Rect.bottom(r: Rect) -> f64 { r.y + r.height }
+
+pub fn Rect.size(r: Rect) -> Size { Size.new(r.width, r.height) }
+
+pub fn Rect.area(r: Rect) -> f64 { r.width.max(0.0) * r.height.max(0.0) }
+
+pub fn Rect.center(r: Rect) -> Point { Point.new(r.x + r.width * 0.5, r.y + r.height * 0.5) }
+
+pub fn Rect.contains(r: Rect, p: Point) -> bool {
+    p.x >= r.x && p.x <= r.right() && p.y >= r.y && p.y <= r.bottom()
+}
+
+pub fn Rect.intersect(a: Rect, b: Rect) -> Option<Rect> {
+    let x0 = a.x.max(b.x)
+    let y0 = a.y.max(b.y)
+    let x1 = a.right().min(b.right())
+    let y1 = a.bottom().min(b.bottom())
+    if x1 > x0 && y1 > y0 { .Some(Rect.new(x0, y0, x1 - x0, y1 - y0)) } else { .None }
+}
+
+pub fn Rect.translate(r: Rect, dx: f64, dy: f64) -> Rect { Rect.new(r.x + dx, r.y + dy, r.width, r.height) }
+
+pub fn finite_or(x: f64, other: f64) -> f64 { if x.is_finite() { x } else { other } }
+
+/// Moves the rectangle into `bounds`, shrinking it if it is larger.
+pub fn Rect.clamp_inside(r: Rect, bounds: Rect) -> Rect {
+    let bw = finite_or(bounds.width, 0.0).max(0.0)
+    let bh = finite_or(bounds.height, 0.0).max(0.0)
+    let bx = finite_or(bounds.x, 0.0)
+    let by = finite_or(bounds.y, 0.0)
+    let w = finite_or(r.width, 0.0).clamp(0.0, bw)
+    let h = finite_or(r.height, 0.0).clamp(0.0, bh)
+    let x = finite_or(r.x, bx).clamp(bx, (bx + bw - w).max(bx))
+    let y = finite_or(r.y, by).clamp(by, (by + bh - h).max(by))
+    Rect.new(x, y, w, h)
+}
+
+/// Whether all four edges lie within `tolerance` points of `b`'s.
+pub fn Rect.approx_eq(a: Rect, b: Rect, tolerance: f64) -> bool {
+    (a.x - b.x).abs() <= tolerance
+        && (a.y - b.y).abs() <= tolerance
+        && (a.right() - b.right()).abs() <= tolerance
+        && (a.bottom() - b.bottom()).abs() <= tolerance
+}
+
+/// Moves the edges onto whole pixels of a display of `scale`.
+pub fn Rect.snap_to_pixels(r: Rect, scale: f64) -> Rect {
+    let s = scale.max(1.0)
+    let x0 = (r.x * s).round() / s
+    let y0 = (r.y * s).round() / s
+    let x1 = (r.right() * s).round() / s
+    let y1 = (r.bottom() * s).round() / s
+    Rect.new(x0, y0, (x1 - x0).max(1.0 / s), (y1 - y0).max(1.0 / s))
+}
+
+pub fn PixelRect.new(x: u32, y: u32, width: u32, height: u32) -> PixelRect { PixelRect { x, y, width, height } }
+
+pub fn PixelRect.is_empty(r: PixelRect) -> bool { r.width == 0 || r.height == 0 }
+
+/// One display as it was captured.
+pub struct Display {
+    id: u32
+    name: str
+    /// Global, in points.
+    bounds: Rect
+    scale: f64
+    pixel_width: u32
+    pixel_height: u32
+}
+
+pub fn Display.local_bounds(d: Display) -> Rect { Rect.new(0.0, 0.0, d.bounds.width, d.bounds.height) }
+
+pub fn Display.to_local(d: Display, p: Point) -> Point { Point.new(p.x - d.bounds.x, p.y - d.bounds.y) }
+
+pub fn Display.to_global(d: Display, r: Rect) -> Rect { r.translate(d.bounds.x, d.bounds.y) }
+
+/// The part of a global rectangle on this display, in its own points.
+pub fn Display.clip_to_local(d: Display, r: Rect) -> Option<Rect> {
+    let clipped = r.intersect(d.bounds)?
+    .Some(clipped.translate(-d.bounds.x, -d.bounds.y))
+}
+
+priv fn Display.ratio(d: Display) -> Size {
+    Size.new(
+        d.pixel_width.to_f64() / d.bounds.width.max(1.0),
+        d.pixel_height.to_f64() / d.bounds.height.max(1.0),
+    )
+}
+
+/// The pixel under a local point, clamped to the display.
+pub fn Display.pixel_at(d: Display, p: Point) -> (u32, u32) {
+    if d.pixel_width == 0 || d.pixel_height == 0 { return (0, 0) }
+    let s = d.ratio()
+    let x = (p.x * s.width).floor().clamp(0.0, (d.pixel_width - 1).to_f64())
+    let y = (p.y * s.height).floor().clamp(0.0, (d.pixel_height - 1).to_f64())
+    (x.to_u32(), y.to_u32())
+}
+
+/// The pixels of a local rectangle. The ratio of pixels to points is the captured one, so a
+/// scaled display mode does not drift by a pixel.
+pub fn Display.pixels_of(d: Display, r: Rect) -> PixelRect {
+    if d.pixel_width == 0 || d.pixel_height == 0 { return PixelRect {} }
+    let .Some(clipped) = r.intersect(d.local_bounds()) else { return PixelRect {} }
+    let s = d.ratio()
+    let x0 = (clipped.x * s.width).round().clamp(0.0, (d.pixel_width - 1).to_f64()).to_u32()
+    let y0 = (clipped.y * s.height).round().clamp(0.0, (d.pixel_height - 1).to_f64()).to_u32()
+    let x1 = (clipped.right() * s.width).round().clamp(0.0, d.pixel_width.to_f64()).to_u32()
+    let y1 = (clipped.bottom() * s.height).round().clamp(0.0, d.pixel_height.to_f64()).to_u32()
+    let w = std.num.min(std.num.max(x1.saturating_sub(x0), 1), d.pixel_width - x0)
+    let h = std.num.min(std.num.max(y1.saturating_sub(y0), 1), d.pixel_height - y0)
+    PixelRect.new(x0, y0, w, h)
+}
+
+/// The local points a rectangle of pixels covers.
+pub fn Display.points_of(d: Display, r: PixelRect) -> Rect {
+    if d.pixel_width == 0 || d.pixel_height == 0 { return Rect {} }
+    let sx = d.bounds.width / d.pixel_width.to_f64()
+    let sy = d.bounds.height / d.pixel_height.to_f64()
+    Rect.new(r.x.to_f64() * sx, r.y.to_f64() * sy, r.width.to_f64() * sx, r.height.to_f64() * sy)
+}
+
+const TOOLBAR_GAP: f64 = 8.0
+const TOOLBAR_MARGIN: f64 = 8.0
+
+/// `x` kept `margin` inside `low..high`; `low` wins if there is no room.
+priv fn keep_inside(x: f64, size: f64, low: f64, high: f64, margin: f64) -> f64 {
+    x.clamp(low + margin, (high - size - margin).max(low + margin))
+}
+
+/// Where the toolbar goes: below the selection's right end, else above it, else inside.
+pub fn place_toolbar(selection: Rect, size: Size, bounds: Rect) -> Point {
+    let x = keep_inside(selection.right() - size.width, size.width, bounds.x, bounds.right(), TOOLBAR_MARGIN)
+    let below = selection.bottom() + TOOLBAR_GAP
+    let above = selection.y - TOOLBAR_GAP - size.height
+    let y = if below + size.height + TOOLBAR_MARGIN <= bounds.bottom() {
+        below
+    } else if above >= bounds.y + TOOLBAR_MARGIN {
+        above
+    } else {
+        keep_inside(
+            selection.bottom() - size.height - TOOLBAR_MARGIN,
+            size.height,
+            bounds.y,
+            bounds.bottom(),
+            TOOLBAR_MARGIN,
+        )
+    }
+    Point.new(x, y)
+}
+
+const BADGE_GAP: f64 = 6.0
+
+/// Where the size label goes: above the selection's left end, else inside it.
+pub fn place_badge(selection: Rect, size: Size, bounds: Rect) -> Point {
+    let x = keep_inside(selection.x, size.width, bounds.x, bounds.right(), BADGE_GAP)
+    let above = selection.y - BADGE_GAP - size.height
+    let y = if above >= bounds.y + BADGE_GAP {
+        above
+    } else {
+        (selection.y + BADGE_GAP).min(bounds.bottom() - size.height - BADGE_GAP)
+    }
+    Point.new(x, y)
+}
+
+const LOUPE_OFFSET: f64 = 20.0
+const LOUPE_MARGIN: f64 = 8.0
+
+priv fn beside(at: f64, size: f64, low: f64, high: f64) -> f64 {
+    let after = at + LOUPE_OFFSET
+    let side = if after + size + LOUPE_MARGIN > high { at - LOUPE_OFFSET - size } else { after }
+    keep_inside(side, size, low, high, LOUPE_MARGIN)
+}
+
+/// Where the magnifier goes: below and right of the pointer, flipped at the display's edges.
+pub fn place_magnifier(cursor: Point, size: Size, bounds: Rect) -> Point {
+    Point.new(
+        beside(cursor.x, size.width, bounds.x, bounds.right()),
+        beside(cursor.y, size.height, bounds.y, bounds.bottom()),
+    )
+}

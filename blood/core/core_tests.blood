@@ -1,0 +1,39 @@
+namespace pix
+
+priv fn gradient(w: u32, h: u32, opaque: bool) -> Picture fails { PictureError } {
+    let pixels: Vec<u8> = []
+    for y in 0..h {
+        for x in 0..w {
+            pixels.push_bytes([(x * 3).to_u8(), (y * 5).to_u8(), (x * y).to_u8(), if opaque { 255 } else { (x + y).to_u8() }])
+        }
+    }
+    Picture.from_rgba(w, h, move pixels)?
+}
+
+test "a PNG decodes to the same pixels and says its density" {
+    for opaque in [true, false] {
+        let p = gradient(300, 70, opaque)?
+        assert p.opaque == opaque
+        let file = p.encode(.Png, 2.0, 92)?
+        assert file.view_of()[37..41].eq(b"sRGB")
+        // 144 dots per inch are 5669 per meter.
+        assert file.view_of()[50..63].eq(b"pHYs\x00\x00\x16\x25\x00\x00\x16\x25\x01")
+        let back = image.decode(file, image.Caps {})?
+        assert back.w == 300 && back.h == 70
+        assert back.pixels.view_of().eq(p.raw.pixels)
+    }
+}
+
+test "a JPEG says its density in inches" {
+    let file = gradient(64, 64, false)?.encode(.Jpeg, 2.0, 92)?
+    assert file.view_of()[13..18].eq(b"\x01\x00\x90\x00\x90")
+    assert image.decode(file, image.Caps {})?.w == 64
+}
+
+test "settings survive a round trip and fill what is missing" {
+    let c = Config { capture_shortcut: "alt+a", save_directory: .Some("/tmp/图") }
+    assert Config.from_json(c.to_json())? == c
+    let old = Config.from_json("{\"version\":1,\"image_format\":\"jpeg\"}")?
+    assert old.format() == Format.Jpeg && old.jpeg_quality == 92 && old.show_magnifier
+    assert old.file_name("2026-12-23_10-20-30") == "Pixpaste_2026-12-23_10-20-30.jpg"
+}

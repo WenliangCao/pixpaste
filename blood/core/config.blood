@@ -1,0 +1,43 @@
+namespace pix
+
+/// The settings file.
+@derive(Eq, std.Json)
+pub struct Config {
+    version: u32 = 1
+    /// As NSH writes keystrokes: `f1`, `alt+a`, `cmd+shift+a`.
+    capture_shortcut: str = "f1"
+    image_format: str = "png"
+    jpeg_quality: u32 = 92
+    /// `ask_every_time` or `quick_save`.
+    save_behavior: str = "ask_every_time"
+    /// The Desktop if there is none.
+    save_directory: Option<str> = .None
+    detect_windows: bool = true
+    detect_accessibility: bool = true
+    detect_visual_regions: bool = true
+    show_magnifier: bool = true
+    double_click_to_copy: bool = true
+    pin_shadow: bool = true
+    pin_double_click_close: bool = true
+    pin_scroll_zoom: bool = true
+    auto_check_updates: bool = true
+}
+
+pub const QUICK_SAVE: str = "quick_save"
+pub const ASK_EVERY_TIME: str = "ask_every_time"
+
+pub fn Config.format(c: Config) -> Format { Format.named(c.image_format) ?? .Png }
+
+pub fn Config.saves_quickly(c: Config) -> bool { c.save_behavior == QUICK_SAVE }
+
+pub fn Config.detection(c: Config) -> Detection {
+    Detection { windows: c.detect_windows, elements: c.detect_accessibility, regions: c.detect_visual_regions }
+}
+
+/// The name a capture is saved under, from its local time as `2026-12-21_18-05-30`.
+pub fn Config.file_name(c: Config, taken: str) -> str { "Pixpaste_$taken.${c.format().extension()}" }
+
+pub fn Config.to_json(c: Config) -> str { std.json.encode(c) }
+
+/// Reads a settings file; what it lacks keeps its default.
+pub fn Config.from_json(text: str) -> Config fails { std.json.Bad } { std.json.decode<Config>(text)? }

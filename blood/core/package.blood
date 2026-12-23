@@ -1,0 +1,5 @@
+/// The capture logic that needs no system call: geometry, selection, detection and encoding.
+Package {
+    name: "pixcore"
+    deps: [Dep { name: "image", source: .Blood }]
+}

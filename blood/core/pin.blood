@@ -1,0 +1,58 @@
+namespace pix
+
+const MIN_ZOOM: f64 = 0.25
+const MAX_ZOOM: f64 = 5.0
+const MIN_OPACITY: f64 = 0.2
+/// From this zoom on, pixels show as squares.
+const SHARP_ZOOM: f64 = 2.0
+/// A pin's smallest side, in points.
+pub const MIN_SIDE: f64 = 24.0
+
+/// How far one scroll event went, upwards: points from a touchpad, notches from a wheel.
+@derive(Copy)
+pub enum Scroll { Points(f64), Lines(f64) }
+
+/// How one pin is shown. `base` is its size at 100%.
+@derive(Copy, Eq, Show)
+pub struct PinView { base: Size, zoom: f64 = 1.0, opacity: f64 = 1.0 }
+
+pub fn PinView.new(base: Size) -> PinView {
+    PinView {
+        base: Size.new(finite_or(base.width, MIN_SIDE).max(MIN_SIDE), finite_or(base.height, MIN_SIDE).max(MIN_SIDE)),
+    }
+}
+
+pub fn PinView.is_sharp(v: PinView) -> bool { v.zoom >= SHARP_ZOOM }
+
+pub fn PinView.zoom_by(mut v: PinView, factor: f64) {
+    let next = v.zoom * factor
+    if factor > 0.0 && !next.is_nan() { v.zoom = next.clamp(MIN_ZOOM, MAX_ZOOM) }
+}
+
+pub fn PinView.set_opacity(mut v: PinView, opacity: f64) {
+    if !opacity.is_nan() { v.opacity = opacity.clamp(MIN_OPACITY, 1.0) }
+}
+
+pub fn PinView.scroll_zoom(mut v: PinView, by: Scroll) {
+    match by {
+        .Points(dy) => { if dy.is_finite() { v.zoom_by((1.0 + dy * 0.005).clamp(0.85, 1.15)) } }
+        .Lines(dy) => {
+            if dy.is_finite() && dy > 0.0 { v.zoom_by(1.08) }
+            if dy.is_finite() && dy < 0.0 { v.zoom_by(1.0 / 1.08) }
+        }
+    }
+}
+
+pub fn PinView.scroll_opacity(mut v: PinView, by: Scroll) {
+    match by {
+        .Points(dy) => { if dy.is_finite() { v.set_opacity(v.opacity + dy * 0.004) } }
+        .Lines(dy) => { if dy.is_finite() && dy != 0.0 { v.set_opacity(v.opacity + dy.signum() * 0.08) } }
+    }
+}
+
+/// The window frame at the current zoom, around `center`.
+pub fn PinView.frame_around(v: PinView, center: Point) -> Rect {
+    let width = (v.base.width * v.zoom).max(MIN_SIDE)
+    let height = (v.base.height * v.zoom).max(MIN_SIDE)
+    Rect.new(center.x - width * 0.5, center.y - height * 0.5, width, height)
+}

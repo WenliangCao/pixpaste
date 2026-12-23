@@ -1,0 +1,184 @@
+/// The pixels of a capture that is copied, saved or pinned.
+namespace pix
+
+/// sRGB pixels, red first, with straight alpha and no padding between rows. A capture of the
+/// screen is opaque; a window cut out of it is clear outside its rounded corners.
+pub struct Picture {
+    raw: image.Image
+    opaque: bool
+}
+
+/// Why a picture could not be made or written.
+pub struct PictureError { reason: str }
+
+pub fn Picture.of(width: u32, height: u32, move pixels: Vec<u8>, opaque: bool) -> Picture {
+    Picture { raw: image.Image { w: width, h: height, pixels: move pixels }, opaque }
+}
+
+pub fn Picture.width(p: Picture) -> u32 { p.raw.w }
+
+pub fn Picture.height(p: Picture) -> u32 { p.raw.h }
+
+/// From here on the bytes are converted on several threads.
+const PARALLEL_BYTES: u64 = 1048576
+const CONVERT_PARTS: u64 = 4
+
+priv fn check_size(width: u32, height: u32, len: u64) fails { PictureError } {
+    let expected = width.to_u64() * height.to_u64() * 4
+    if expected == 0 || len != expected {
+        fail PictureError { reason: "${width}×$height pixels take $expected bytes, not $len" }
+    }
+}
+
+/// Takes pixels with red first.
+pub fn Picture.from_rgba(width: u32, height: u32, move pixels: Vec<u8>) -> Picture fails { PictureError } {
+    check_size(width, height, pixels.len())?
+    let opaque = is_opaque(pixels)
+    Picture.of(width, height, move pixels, opaque)
+}
+
+const RED_AND_BLUE_SWAPPED: [u8; 16] = [2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15]
+
+/// Swaps red and blue in place. Whether every pixel is opaque.
+@overflow(wrap)
+pub fn swap_red_blue(mut part: [u8]) -> bool {
+    let order = std.simd.u8x16.from_array(RED_AND_BLUE_SWAPPED)
+    let every = std.simd.u8x16.splat(255)
+    let at: u64 = 0
+    while at + 64 <= part.len() {
+        let a = std.simd.u8x16.load_slice(part, at)
+        let b = std.simd.u8x16.load_slice(part, at + 16)
+        let c = std.simd.u8x16.load_slice(part, at + 32)
+        let d = std.simd.u8x16.load_slice(part, at + 48)
+        every = every & a & b & c & d
+        std.simd.u8x16.store_slice(std.simd.u8x16.swizzle(a, order), mut part, at)
+        std.simd.u8x16.store_slice(std.simd.u8x16.swizzle(b, order), mut part, at + 16)
+        std.simd.u8x16.store_slice(std.simd.u8x16.swizzle(c, order), mut part, at + 32)
+        std.simd.u8x16.store_slice(std.simd.u8x16.swizzle(d, order), mut part, at + 48)
+        at += 64
+    }
+    let alpha = every.lane(3) & every.lane(7) & every.lane(11) & every.lane(15)
+    while at + 4 <= part.len() {
+        let blue = part[at]
+        part[at] = part[at + 2]
+        part[at + 2] = blue
+        alpha = alpha & part[at + 3]
+        at += 4
+    }
+    alpha == 255
+}
+
+/// Whether the alpha of every pixel is full.
+priv fn is_opaque(pixels: [u8]) -> bool {
+    let every = std.simd.u8x16.splat(255)
+    let at: u64 = 0
+    while at + 16 <= pixels.len() {
+        every = every & std.simd.u8x16.load_slice(pixels, at)
+        at += 16
+    }
+    let alpha = every.lane(3) & every.lane(7) & every.lane(11) & every.lane(15)
+    while at + 4 <= pixels.len() {
+        alpha = alpha & pixels[at + 3]
+        at += 4
+    }
+    alpha == 255
+}
+
+/// Takes pixels with blue first, as the screen's come.
+pub fn Picture.from_bgra(width: u32, height: u32, move pixels: Vec<u8>) -> Picture needs { std.tasks.Tasks } fails { PictureError } {
+    check_size(width, height, pixels.len())?
+    let opaque = if pixels.len() >= PARALLEL_BYTES {
+        let share = (pixels.len() / 4 + CONVERT_PARTS - 1) / CONVERT_PARTS * 4
+        let clear = Atomic.new(0u32)
+        std.tasks.par_for_chunks_mut(mut pixels.view_of_mut(), share) { _, mut part =>
+            if !swap_red_blue(mut part) { let _ = clear.fetch_add(1, .Relaxed) }
+        }
+        clear.load(.Relaxed) == 0
+    } else {
+        swap_red_blue(mut pixels)
+    }
+    Picture.of(width, height, move pixels, opaque)
+}
+
+/// Takes pixels whose color is multiplied by their alpha, as Core Graphics draws them.
+pub fn Picture.from_premultiplied(width: u32, height: u32, move pixels: Vec<u8>) -> Picture fails { PictureError } {
+    check_size(width, height, pixels.len())?
+    let opaque = true
+    for i in 0..pixels.len() / 4 {
+        let a = pixels[i * 4 + 3].to_u32()
+        if a == 255 { continue }
+        opaque = false
+        for k in 0..3 {
+            let c = pixels[i * 4 + k].to_u32()
+            pixels[i * 4 + k] = if a == 0 { 0 } else { std.num.min((c * 255 + a / 2) / a, 255).to_u8() }
+        }
+    }
+    Picture.of(width, height, move pixels, opaque)
+}
+
+pub fn Picture.view(p: Picture) -> Pixels {
+    Pixels { data: p.raw.pixels, width: p.raw.w, height: p.raw.h, stride: p.raw.w.to_u64() * 4, rgba: true }
+}
+
+/// Copies the pixels of `area`, which must lie inside.
+pub fn Picture.crop(p: Picture, area: PixelRect) -> Picture fails { PictureError } {
+    crop_pixels(p.view(), area, p.opaque)?
+}
+
+/// Copies `area` out of borrowed pixels, keeping their order.
+pub fn crop_pixels(source: Pixels, area: PixelRect, opaque: bool) -> Picture fails { PictureError } {
+    let right = area.x.to_u64() + area.width.to_u64()
+    let bottom = area.y.to_u64() + area.height.to_u64()
+    if area.is_empty() || right > source.width.to_u64() || bottom > source.height.to_u64() {
+        fail PictureError { reason: "$area is outside the ${source.width}×${source.height} picture" }
+    }
+    let row = area.width.to_u64() * 4
+    let pixels: Vec<u8> = Vec.with_capacity_u8(row * area.height.to_u64())
+    for y in area.y.to_u64()..bottom {
+        let from = y * source.stride + area.x.to_u64() * 4
+        pixels.push_bytes(source.data[from..from + row])
+    }
+    let all = opaque || is_opaque(pixels)
+    Picture.of(area.width, area.height, move pixels, all)
+}
+
+/// `p`, the frozen capture of a window's frame, with the window cut out: clear where `alone`
+/// (the window by itself, the same size) is clear, and the window's own pixels within `edge`
+/// pixels of the frame, where the screen draws a border over it.
+pub fn Picture.cut_out(p: Picture, alone: Picture, edge: u32) -> Picture fails { PictureError } {
+    if alone.raw.w != p.raw.w || alone.raw.h != p.raw.h {
+        fail PictureError {
+            reason: "the window is ${alone.raw.w}×${alone.raw.h}, its frame ${p.raw.w}×${p.raw.h}",
+        }
+    }
+    let pixels = p.raw.pixels.clone()
+    let opaque = p.opaque
+    for y in 0..p.raw.h {
+        let row_edge = y < edge || p.raw.h - y <= edge
+        for x in 0..p.raw.w {
+            let at = (y.to_u64() * p.raw.w.to_u64() + x.to_u64()) * 4
+            let a = alone.raw.pixels[at + 3]
+            if row_edge || x < edge || p.raw.w - x <= edge || a < 255 {
+                for k in 0..4 { pixels[at + k] = alone.raw.pixels[at + k] }
+                opaque = opaque && a == 255
+            }
+        }
+    }
+    Picture.of(p.raw.w, p.raw.h, move pixels, opaque)
+}
+
+/// Lays the colors of `patch` over `p`, its corner at (`x`, `y`), which may lie outside. The
+/// alpha stays, so clear corners stay clear.
+pub fn Picture.lay_over(mut p: Picture, patch: Picture, x: i64, y: i64) {
+    let left = if x > 0 { x } else { 0 }
+    let top = if y > 0 { y } else { 0 }
+    let right = std.num.min(x + patch.raw.w.to_i64(), p.raw.w.to_i64())
+    let bottom = std.num.min(y + patch.raw.h.to_i64(), p.raw.h.to_i64())
+    for row in top..bottom {
+        for column in left..right {
+            let to = (row.to_u64() * p.raw.w.to_u64() + column.to_u64()) * 4
+            let from = ((row - y).to_u64() * patch.raw.w.to_u64() + (column - x).to_u64()) * 4
+            for k in 0..3 { p.raw.pixels[to + k] = patch.raw.pixels[from + k] }
+        }
+    }
+}

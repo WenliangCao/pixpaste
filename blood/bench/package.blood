@@ -1,0 +1,5 @@
+/// Checks the core against the Rust version, and measures it.
+Package {
+    name: "pixbench"
+    deps: [Dep { name: "pixcore" }]
+}

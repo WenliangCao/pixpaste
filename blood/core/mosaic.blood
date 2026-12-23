@@ -1,0 +1,65 @@
+/// A mosaic that keeps no trace of what it covers. Each block takes the average of a patch
+/// picked at random anywhere in the area, so nothing tells where anything was; pixelation and
+/// blur can be worked back.
+namespace pix
+
+/// The side of a block in points.
+pub const BLOCK_POINTS: f64 = 8.0
+
+/// SplitMix64.
+priv struct Dice { state: u64 }
+
+@overflow(wrap)
+priv fn Dice.next(mut d: Dice) -> u64 {
+    d.state += 0x9E37_79B9_7F4A_7C15
+    let z = d.state
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+/// A number in `0..n`, for `n` > 0.
+priv fn Dice.below(mut d: Dice, n: u32) -> u32 { (((d.next() >> 32) * n.to_u64()) >> 32).to_u32() }
+
+/// The mosaic over `area` of `source`, in blocks of `side` pixels, as an opaque picture the
+/// size of `area`. `seed` must differ every time.
+pub fn mosaic(source: Pixels, area: PixelRect, side: u32, seed: u64) -> Picture fails { PictureError } {
+    let right = area.x.to_u64() + area.width.to_u64()
+    let bottom = area.y.to_u64() + area.height.to_u64()
+    if area.is_empty() || right > source.width.to_u64() || bottom > source.height.to_u64() {
+        fail PictureError { reason: "$area is outside the ${source.width}×${source.height} picture" }
+    }
+    let block = std.num.max(side, 1)
+    let patch_w = std.num.min(block, area.width)
+    let patch_h = std.num.min(block, area.height)
+    let count = patch_w.to_u64() * patch_h.to_u64()
+    let dice = Dice { state: seed }
+    let row = area.width.to_u64() * 4
+    let out: Vec<u8> = Vec.filled(row * area.height.to_u64(), 255)
+    let top: u32 = 0
+    while top < area.height {
+        let left: u32 = 0
+        while left < area.width {
+            let x = area.x + dice.below(area.width - patch_w + 1)
+            let y = area.y + dice.below(area.height - patch_h + 1)
+            let sums: [u64; 3] = [0, 0, 0]
+            for line in y..y + patch_h {
+                let start = line.to_u64() * source.stride + x.to_u64() * 4
+                for i in 0..patch_w.to_u64() {
+                    for k in 0..3 { sums[k] += source.data[start + i * 4 + k].to_u64() }
+                }
+            }
+            let end = std.num.min(left + block, area.width)
+            for line in top..std.num.min(top + block, area.height) {
+                for column in left..end {
+                    let at = line.to_u64() * row + column.to_u64() * 4
+                    for k in 0..3 { out[at + k] = ((sums[k] + count / 2) / count).to_u8() }
+                }
+            }
+            left += block
+        }
+        top += block
+    }
+    if !source.rgba { let _ = swap_red_blue(mut out) }
+    Picture.of(area.width, area.height, move out, true)
+}

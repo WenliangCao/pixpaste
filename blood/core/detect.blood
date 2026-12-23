@@ -1,0 +1,125 @@
+namespace pix
+
+/// What found a candidate, the most exact first.
+@derive(Copy, Eq, Ord, Show)
+pub enum Source { Element, Region, Window, Display }
+
+pub fn Source.label(s: Source) -> str {
+    match s {
+        .Element => "元素"
+        .Region => "区域"
+        .Window => "窗口"
+        .Display => "屏幕"
+    }
+}
+
+/// A rectangle the user may want, in the display's own points.
+@derive(Copy, Eq, Show)
+pub struct Candidate { rect: Rect, source: Source, confidence: f32 }
+
+/// A window on the screen, in global points.
+@derive(Copy, Eq, Show)
+pub struct WindowInfo { id: u32, pid: i32, layer: i32, bounds: Rect, alpha: f64 = 1.0 }
+
+/// Which detectors are on.
+@derive(Copy, Eq)
+pub struct Detection { windows: bool = true, elements: bool = true, regions: bool = true }
+
+const MIN_WINDOW: f64 = 12.0
+const MIN_ELEMENT: f64 = 8.0
+/// Rectangles whose edges lie this close are one.
+const SAME_RECT: f64 = 3.0
+
+/// Finds what lies under a point of one display.
+pub struct Detector {
+    display: Display
+    /// Front to back, in the display's own points.
+    windows: Vec<Rect>
+    edges: Option<EdgeIndex>
+}
+
+pub fn Detector.new(move display: Display, windows: [WindowInfo]) -> Detector {
+    let d = Detector { display, windows: [], edges: .None }
+    d.set_windows(windows)
+    d
+}
+
+/// Takes the windows of the whole screen, front to back.
+pub fn Detector.set_windows(mut d: Detector, windows: [WindowInfo]) {
+    d.windows.clear()
+    for w in windows {
+        if w.alpha <= 0.05 || w.bounds.width < MIN_WINDOW || w.bounds.height < MIN_WINDOW { continue }
+        if d.display.clip_to_local(w.bounds) is .Some(local) {
+            if local.width >= MIN_WINDOW && local.height >= MIN_WINDOW { d.windows.push(local) }
+        }
+    }
+}
+
+/// The candidates at `at`, innermost first. `elements` are global.
+pub fn Detector.query(d: Detector, at: Point, elements: [Rect], source: Pixels, on: Detection) -> Vec<Candidate> {
+    let whole = d.display.local_bounds()
+    let found: Vec<Candidate> = Vec.with_capacity(12)
+    // The first window that holds the point is the one that shows there.
+    let front: Option<Rect> = .None
+    if on.windows {
+        for w in d.windows {
+            if w.contains(at) {
+                front = .Some(w)
+                break
+            }
+        }
+    }
+    let area = front ?? whole
+    if on.elements {
+        for e in elements {
+            if d.display.clip_to_local(e) is .Some(local) {
+                if local.intersect(area) is .Some(r) {
+                    if r.contains(at) && r.width >= MIN_ELEMENT && r.height >= MIN_ELEMENT {
+                        found.push(Candidate { rect: r.snap_to_pixels(d.display.scale), source: .Element, confidence: 0.95 })
+                    }
+                }
+            }
+        }
+    }
+    if on.regions {
+        if d.edges is .Some(edges) {
+            let (px, py) = d.display.pixel_at(at)
+            for r in edges.regions_around(px, py, d.display.pixels_of(area), source) {
+                let rect = d.display.points_of(PixelRect.new(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0))
+                if rect.contains(at) { found.push(Candidate { rect, source: .Region, confidence: r.score }) }
+            }
+        }
+    }
+    if front is .Some(w) {
+        found.push(Candidate { rect: w.snap_to_pixels(d.display.scale), source: .Window, confidence: 0.85 })
+    }
+    found.push(Candidate { rect: whole, source: .Display, confidence: 0.50 })
+
+    found.sort_by { a, b =>
+        if a.rect.area() < b.rect.area() {
+            .Less
+        } else if a.rect.area() > b.rect.area() {
+            .Greater
+        } else if a.source != b.source {
+            a.source.cmp(b.source)
+        } else {
+            by_score(b.confidence, a.confidence)
+        }
+    }
+    let kept: Vec<Candidate> = Vec.with_capacity(found.len())
+    for c in found {
+        let same: Option<u64> = .None
+        for i in 0..kept.len() {
+            if kept[i].rect.approx_eq(c.rect, SAME_RECT) {
+                same = .Some(i)
+                break
+            }
+        }
+        if same is .Some(i) {
+            if c.source < kept[i].source || c.confidence > kept[i].confidence { kept[i] = c }
+        } else {
+            kept.push(c)
+        }
+    }
+    kept
+}

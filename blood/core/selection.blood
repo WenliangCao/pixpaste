@@ -1,0 +1,277 @@
+/// Selecting an area: click a suggestion, drag out a rectangle, move it, resize it by its
+/// edges and corners, or nudge it with the keyboard.
+namespace pix
+
+/// Which edges a resize moves.
+@derive(Copy, Eq, Show)
+pub struct Handle { left: bool = false, top: bool = false, right: bool = false, bottom: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum Cursor { Crosshair, Move, ResizeNwSe, ResizeNeSw, ResizeNs, ResizeEw }
+
+pub fn Handle.cursor(h: Handle) -> Cursor {
+    if (h.left && h.top) || (h.right && h.bottom) {
+        .ResizeNwSe
+    } else if (h.right && h.top) || (h.left && h.bottom) {
+        .ResizeNeSw
+    } else if h.top || h.bottom {
+        .ResizeNs
+    } else {
+        .ResizeEw
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Mode {
+    /// Nothing is selected yet.
+    Hovering
+    /// The button is down; the pointer may not have moved far enough to be dragging.
+    Dragging { anchor: Point, moved: bool, suggested: Option<Rect> }
+    Selected
+    Moving { from: Point, start: Rect }
+    Resizing { handle: Handle, start: Rect }
+}
+
+/// What the overlay must do after an event.
+@derive(Copy, Eq, Show)
+pub enum Action { None, Redraw, Copy, Exit }
+
+/// The selection on one display, in its own points.
+@derive(Copy)
+pub struct Selection {
+    bounds: Rect
+    scale: f64
+    mode: Mode = .Hovering
+    rect: Option<Rect> = .None
+    /// The candidate under the pointer while hovering.
+    suggested: Option<Rect> = .None
+    cursor: Point
+    handle: Option<Handle> = .None
+}
+
+const HANDLE_RADIUS: f64 = 7.0
+/// Three points, squared: less is a click.
+const DRAG_THRESHOLD_SQ: f64 = 9.0
+/// The least side of a settled selection.
+const MIN_SELECTION: f64 = 2.0
+
+pub fn Selection.new(bounds: Rect, scale: f64, cursor: Point) -> Selection {
+    Selection { bounds, scale: scale.max(1.0), cursor }
+}
+
+/// The rectangle left clear of the dimming.
+pub fn Selection.shown(s: Selection) -> Option<Rect> {
+    match s.mode {
+        .Hovering => s.suggested
+        .Dragging { moved, suggested, .. } => if moved { s.rect } else { suggested }
+        _ => s.rect
+    }
+}
+
+pub fn Selection.is_hovering(s: Selection) -> bool { s.mode is .Hovering }
+
+pub fn Selection.is_settled(s: Selection) -> bool { s.mode is .Selected }
+
+priv fn is_large_enough(r: Option<Rect>) -> bool {
+    if r is .Some(r) { r.width >= MIN_SELECTION && r.height >= MIN_SELECTION } else { false }
+}
+
+pub fn Selection.shows_toolbar(s: Selection) -> bool { s.is_settled() && is_large_enough(s.rect) }
+
+pub fn Selection.shows_magnifier(s: Selection) -> bool { !(s.mode is .Selected | .Moving { .. }) }
+
+pub fn Selection.holds(s: Selection, p: Point) -> bool { if s.rect is .Some(r) { r.contains(p) } else { false } }
+
+pub fn Selection.cursor_shape(s: Selection) -> Cursor {
+    match s.mode {
+        .Hovering => .Crosshair
+        .Dragging { .. } => .Crosshair
+        .Moving { .. } => .Move
+        .Resizing { handle, .. } => handle.cursor()
+        .Selected => {
+            if s.handle is .Some(h) {
+                h.cursor()
+            } else if s.holds(s.cursor) {
+                .Move
+            } else {
+                .Crosshair
+            }
+        }
+    }
+}
+
+/// The edge or corner of `r` near `p`. An edge can be held anywhere along it.
+pub fn handle_at(r: Rect, p: Point) -> Option<Handle> {
+    let left = (p.x - r.x).abs() <= HANDLE_RADIUS
+    let right = (p.x - r.right()).abs() <= HANDLE_RADIUS
+    let top = (p.y - r.y).abs() <= HANDLE_RADIUS
+    let bottom = (p.y - r.bottom()).abs() <= HANDLE_RADIUS
+    let along_x = p.x >= r.x - HANDLE_RADIUS && p.x <= r.right() + HANDLE_RADIUS
+    let along_y = p.y >= r.y - HANDLE_RADIUS && p.y <= r.bottom() + HANDLE_RADIUS
+    if left && top {
+        .Some(Handle { left: true, top: true })
+    } else if right && top {
+        .Some(Handle { right: true, top: true })
+    } else if left && bottom {
+        .Some(Handle { left: true, bottom: true })
+    } else if right && bottom {
+        .Some(Handle { right: true, bottom: true })
+    } else if along_x && top {
+        .Some(Handle { top: true })
+    } else if along_x && bottom {
+        .Some(Handle { bottom: true })
+    } else if along_y && left {
+        .Some(Handle { left: true })
+    } else if along_y && right {
+        .Some(Handle { right: true })
+    } else {
+        .None
+    }
+}
+
+priv fn Selection.handle_under(s: Selection, p: Point) -> Option<Handle> {
+    if s.rect is .Some(r) { handle_at(r, p) } else { .None }
+}
+
+pub fn Selection.press(mut s: Selection, at: Point, clicks: u32) -> Action {
+    let p = s.inside(at)
+    s.cursor = p
+    if s.mode is .Selected {
+        if s.rect is .Some(r) {
+            if clicks >= 2 && r.contains(p) { return .Copy }
+            if handle_at(r, p) is .Some(h) {
+                s.mode = .Resizing { handle: h, start: r }
+                s.handle = .Some(h)
+                return .Redraw
+            }
+            if r.contains(p) {
+                s.mode = .Moving { from: p, start: r }
+                return .Redraw
+            }
+        }
+    }
+    let suggested: Option<Rect> = if s.mode is .Hovering { s.suggested } else { .None }
+    s.mode = .Dragging { anchor: p, moved: false, suggested }
+    .Redraw
+}
+
+/// The pointer moved. `square` makes a new selection as wide as it is high.
+pub fn Selection.drag(mut s: Selection, at: Point, square: bool) -> Action {
+    let p = s.inside(at)
+    s.cursor = p
+    match s.mode {
+        .Hovering => ()
+        .Selected => { s.handle = s.handle_under(p) }
+        .Dragging { anchor, moved, suggested } => {
+            if moved || anchor.distance_sq(p) >= DRAG_THRESHOLD_SQ {
+                s.mode = .Dragging { anchor, moved: true, suggested }
+                let to = if square { s.square_corner(anchor, p) } else { p }
+                s.rect = .Some(s.settle(Rect.from_points(anchor, s.inside(to))))
+            }
+        }
+        .Moving { from, start } => {
+            s.rect = .Some(s.settle(start.translate(p.x - from.x, p.y - from.y).clamp_inside(s.bounds)))
+        }
+        .Resizing { handle, start } => {
+            s.rect = .Some(s.settle(resized(handle, start, p).clamp_inside(s.bounds)))
+        }
+    }
+    .Redraw
+}
+
+pub fn Selection.release(mut s: Selection, at: Point) -> Action {
+    let p = s.inside(at)
+    s.cursor = p
+    match s.mode {
+        .Dragging { moved, suggested, .. } => {
+            if !moved {
+                s.rect = if suggested is .Some(r) { .Some(r.clamp_inside(s.bounds)) } else { .None }
+                s.mode = if suggested is .Some(_) { .Selected } else { .Hovering }
+            } else if is_large_enough(s.rect) {
+                s.mode = .Selected
+            } else {
+                s.rect = .None
+                s.mode = .Hovering
+            }
+        }
+        .Moving { .. } => { s.mode = .Selected }
+        .Resizing { .. } => { s.mode = .Selected }
+        _ => { return .None }
+    }
+    s.handle = s.handle_under(p)
+    .Redraw
+}
+
+/// Escape or a right click: first the selection goes, then the overlay.
+pub fn Selection.cancel(mut s: Selection) -> Action {
+    if s.mode is .Hovering { return .Exit }
+    s.rect = .None
+    s.handle = .None
+    s.mode = .Hovering
+    .Redraw
+}
+
+/// Moves the selection by `step` points, or its right and bottom edges if `resize`; without
+/// one, moves the pointer.
+pub fn Selection.nudge(mut s: Selection, dx: i32, dy: i32, resize: bool, step: f64) -> Action {
+    let sx = dx.to_f64() * step
+    let sy = dy.to_f64() * step
+    if s.rect is .Some(r) {
+        let next = if resize {
+            let least_side = 1.0 / s.scale
+            let most_w = (s.bounds.right() - r.x).max(0.0)
+            let most_h = (s.bounds.bottom() - r.y).max(0.0)
+            Rect.new(
+                r.x,
+                r.y,
+                (r.width + sx).clamp(least_side.min(most_w), most_w),
+                (r.height + sy).clamp(least_side.min(most_h), most_h),
+            )
+        } else {
+            r.translate(sx, sy).clamp_inside(s.bounds)
+        }
+        s.rect = .Some(s.settle(next))
+    } else {
+        s.cursor = s.inside(Point.new(s.cursor.x + sx, s.cursor.y + sy))
+    }
+    .Redraw
+}
+
+pub fn Selection.select_all(mut s: Selection) -> Action {
+    s.rect = .Some(s.bounds)
+    s.mode = .Selected
+    .Redraw
+}
+
+/// The start rectangle with the held edges at `p`, flipped where they cross the others.
+priv fn resized(h: Handle, start: Rect, p: Point) -> Rect {
+    let x0 = if h.left { p.x } else { start.x }
+    let x1 = if h.right { p.x } else { start.right() }
+    let y0 = if h.top { p.y } else { start.y }
+    let y1 = if h.bottom { p.y } else { start.bottom() }
+    Rect.from_points(Point.new(x0, y0), Point.new(x1, y1))
+}
+
+/// The corner opposite `anchor` of the largest square towards `p` that fits.
+priv fn Selection.square_corner(s: Selection, anchor: Point, p: Point) -> Point {
+    let dx = p.x - anchor.x
+    let dy = p.y - anchor.y
+    let room_x = if dx >= 0.0 { s.bounds.right() - anchor.x } else { anchor.x - s.bounds.x }
+    let room_y = if dy >= 0.0 { s.bounds.bottom() - anchor.y } else { anchor.y - s.bounds.y }
+    let side = dx.abs().max(dy.abs()).min(room_x.max(0.0).min(room_y.max(0.0)))
+    Point.new(
+        if dx >= 0.0 { anchor.x + side } else { anchor.x - side },
+        if dy >= 0.0 { anchor.y + side } else { anchor.y - side },
+    )
+}
+
+priv fn Selection.settle(s: Selection, r: Rect) -> Rect {
+    r.snap_to_pixels(s.scale).intersect(s.bounds) ?? r.clamp_inside(s.bounds)
+}
+
+priv fn Selection.inside(s: Selection, p: Point) -> Point {
+    Point.new(
+        finite_or(p.x, s.bounds.x).clamp(s.bounds.x, s.bounds.right()),
+        finite_or(p.y, s.bounds.y).clamp(s.bounds.y, s.bounds.bottom()),
+    )
+}

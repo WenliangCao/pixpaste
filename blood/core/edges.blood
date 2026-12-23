@@ -1,0 +1,395 @@
+namespace pix
+
+/// Borrowed pixels of a capture, four bytes each, blue first as the screen's come.
+pub struct Pixels {
+    data: [u8]
+    width: u32
+    height: u32
+    /// Bytes from one row to the next.
+    stride: u64
+    /// Whether red comes first.
+    rgba: bool = false
+}
+
+/// Lines of bits, to count the ones in any stretch of a line.
+priv struct BitLines { words: Vec<u64>, per_line: u64 }
+
+priv fn BitLines.new(lines: u64, bits: u64) -> BitLines {
+    let per_line = (bits + 63) / 64
+    BitLines { words: Vec.filled(lines * per_line, 0), per_line }
+}
+
+@inline
+priv fn BitLines.is_set(b: BitLines, line: u64, at: u64) -> bool {
+    (b.words[line * b.per_line + at / 64] >> (at % 64)) & 1 == 1
+}
+
+/// How many bits of `from..to`, which must not be empty, are set.
+@inline
+priv fn BitLines.count(b: BitLines, line: u64, from: u64, to: u64) -> u64 {
+    let base = line * b.per_line
+    let last = to - 1
+    let first_word = from / 64
+    let last_word = last / 64
+    let words: [u64] = b.words.view_of()[base + first_word..base + last_word + 1]
+    let head = std.u64.MAX << (from % 64)
+    let tail = std.u64.MAX >> (63 - last % 64)
+    if first_word == last_word { return (words[0] & head & tail).popcount() }
+    let sum = (words[0] & head).popcount() + (words[words.len() - 1] & tail).popcount()
+    for word in words[1..words.len() - 1] { sum += word.popcount() }
+    sum
+}
+
+/// Where the color of a captured display changes, on a grid of every second pixel of a
+/// Retina display: one bit per cell and direction, each laid out along the edges it marks.
+pub struct EdgeIndex {
+    grid_w: u64
+    grid_h: u64
+    step: u64
+    /// One line per row: the cells that differ from the one above.
+    priv horizontal: BitLines
+    /// One line per column: the cells that differ from the one to the left.
+    priv vertical: BitLines
+}
+
+/// The least difference in a channel that counts as an edge.
+const EDGE_THRESHOLD: u8 = 14
+
+/// The least side of a region, in cells.
+const MIN_REGION_CELLS: u64 = 16
+
+/// Rows gathered before the words of the columns are written.
+const COLUMN_ROWS: u64 = 32
+
+/// The low bytes of pixels 0 and 2 of a vector, moved to its first or second half.
+const EVEN_LOW: [u8; 16] = [0, 1, 2, 3, 8, 9, 10, 11, 255, 255, 255, 255, 255, 255, 255, 255]
+const EVEN_HIGH: [u8; 16] = [255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 8, 9, 10, 11]
+
+/// All color bytes of a vector of pixels, whichever end red is at.
+const COLOR_BYTES: [u8; 32] = [
+    255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0,
+    255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0,
+]
+
+/// Copies every `step`th pixel of `source` to `row`; where the buffer ends early the rest of
+/// `row` is a copy of `above`, so no edge shows there. Returns how many cells were read.
+priv fn gather(source: [u8], step: u64, mut row: [u8]) -> u64 {
+    let cells = std.num.min(row.len() / 4, (source.len() / 4 + step - 1) / step)
+    if step == 1 {
+        for i in 0..cells * 4 { row[i] = source[i] }
+        return cells
+    }
+    let low = std.simd.u8x16.from_array(EVEN_LOW)
+    let high = std.simd.u8x16.from_array(EVEN_HIGH)
+    let cell: u64 = 0
+    while cell + 4 <= cells && cell * 8 + 32 <= source.len() {
+        let a = std.simd.u8x16.load_slice(source, cell * 8)
+        let b = std.simd.u8x16.load_slice(source, cell * 8 + 16)
+        let four = std.simd.u8x16.swizzle(a, low) | std.simd.u8x16.swizzle(b, high)
+        std.simd.u8x16.store_slice(four, mut row, cell * 4)
+        cell += 4
+    }
+    while cell < cells {
+        for k in 0..4 { row[cell * 4 + k] = source[cell * step * 4 + k] }
+        cell += 1
+    }
+    cells
+}
+
+/// Per cell, all ones where a color channel of `a` and `b` differs enough, else zero.
+@inline(always)
+priv fn differing(a: simd<u8, 32>, b: simd<u8, 32>) -> simd<u8, 32> {
+    let apart = std.simd.u8x32.sat_sub(a, b) | std.simd.u8x32.sat_sub(b, a)
+    let enough = std.simd.u8x32.sat_sub(apart, std.simd.u8x32.splat(EDGE_THRESHOLD - 1))
+    enough & std.simd.u8x32.from_array(COLOR_BYTES)
+}
+
+/// The same bytes as eight words.
+@inline(always)
+priv fn as_words(v: simd<u8, 32>) -> simd<u32, 8> {
+    let bytes: [u8; 32] = std.simd.u8x32.to_array(v)
+    std.simd.u32x8.load(bytes, 0)
+}
+
+@inline(always)
+priv fn differ_at(a: [u8], b: [u8], at: u64, other: u64) -> bool {
+    let differs = false
+    for k in 0..3 {
+        let p = a[at + k]
+        let q = b[other + k]
+        differs = differs || (if p > q { p - q } else { q - p }) >= EDGE_THRESHOLD
+    }
+    differs
+}
+
+/// Sets a bit in `line` for each cell of `row` that differs from the one `above`.
+priv fn mark_row(row: [u8], above: [u8], cells: u64, mut line: [u64]) {
+    let cell: u64 = 0
+    let zero = std.simd.u32x8.splat(0)
+    while cell + 8 <= cells {
+        let apart = differing(std.simd.u8x32.load_slice(row, cell * 4), std.simd.u8x32.load_slice(above, cell * 4))
+        let bits = std.simd.boolx8.bitmask(as_words(apart) != zero)
+        line[cell / 64] = line[cell / 64] | (bits.to_u64() << (cell % 64))
+        cell += 8
+    }
+    while cell < cells {
+        if differ_at(row, above, cell * 4, cell * 4) { line[cell / 64] = line[cell / 64] | (1 << (cell % 64)) }
+        cell += 1
+    }
+}
+
+/// Sets `bit` in the column of each cell of `row` that differs from the one to its left.
+priv fn mark_columns(row: [u8], cells: u64, bit: u32, mut columns: [u32]) {
+    let cell: u64 = 1
+    let zero = std.simd.u32x8.splat(0)
+    let ones = std.simd.u32x8.splat(bit)
+    while cell + 8 <= cells {
+        let here = std.simd.u8x32.load_slice(row, cell * 4)
+        let left = std.simd.u8x32.load_slice(row, cell * 4 - 4)
+        let marks = std.simd.u32x8.select(as_words(differing(here, left)) != zero, ones, zero)
+        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(columns, cell) | marks, mut columns, cell)
+        cell += 8
+    }
+    while cell < cells {
+        if differ_at(row, row, cell * 4, cell * 4 - 4) { columns[cell] = columns[cell] | bit }
+        cell += 1
+    }
+}
+
+/// Finds the edges of a capture of a display of `scale`.
+pub fn EdgeIndex.build(source: Pixels, scale: f64) -> EdgeIndex {
+    let step: u64 = if scale >= 1.5 && source.width >= 640 && source.height >= 480 { 2 } else { 1 }
+    let grid_w = source.width.to_u64() / step
+    let grid_h = source.height.to_u64() / step
+    if grid_w < 4 || grid_h < 4 {
+        return EdgeIndex { grid_w: 0, grid_h: 0, step, horizontal: BitLines.new(0, 0), vertical: BitLines.new(0, 0) }
+    }
+    let horizontal = BitLines.new(grid_h, grid_w)
+    let vertical = BitLines.new(grid_w, grid_h)
+    let columns: Vec<u32> = Vec.filled(grid_w, 0)
+    let row: Vec<u8> = Vec.filled(grid_w * 4, 0)
+    let above: Vec<u8> = Vec.filled(grid_w * 4, 0)
+    let above_cells: u64 = 0
+    for y in 0..grid_h {
+        let start = std.num.min(y * step * source.stride, source.data.len())
+        let cells = gather(source.data[start..], step, mut row)
+        let base = y * horizontal.per_line
+        mark_row(row, above, std.num.min(cells, above_cells), mut horizontal.words.slice_mut(base, base + horizontal.per_line))
+        mark_columns(row, cells, 1u32 << (y % COLUMN_ROWS).to_u32(), mut columns)
+        if y % COLUMN_ROWS == COLUMN_ROWS - 1 || y == grid_h - 1 {
+            let shift = (y / COLUMN_ROWS % 2) * COLUMN_ROWS
+            let at = y / 64
+            for x in 0..grid_w {
+                vertical.words[at] = vertical.words[at] | (columns[x].to_u64() << shift)
+                columns[x] = 0
+                at += vertical.per_line
+            }
+        }
+        std.mem.swap(mut row, mut above)
+        above_cells = cells
+    }
+    EdgeIndex { grid_w, grid_h, step, horizontal, vertical }
+}
+
+pub fn EdgeIndex.memory_bytes(e: EdgeIndex) -> u64 { (e.horizontal.words.len() + e.vertical.words.len()) * 8 }
+
+/// The edge cells of `from..to` in `line` and the lines beside it, per cell of its length.
+@inline
+priv fn band_density(edges: BitLines, lines: u64, line: u64, from: u64, to: u64) -> f32 {
+    if to <= from || line >= lines { return 0.0 }
+    let sum: u64 = 0
+    for l in line.saturating_sub(1)..std.num.min(line + 2, lines) { sum += edges.count(l, from, to) }
+    // At most 1.0: a border 2 px thick has an edge on either side.
+    (sum.to_f32() / (to - from).to_f32()).min(1.0)
+}
+
+priv fn EdgeIndex.across(e: EdgeIndex, y: u64, x0: u64, x1: u64) -> f32 {
+    band_density(e.horizontal, e.grid_h, y, x0, x1)
+}
+
+priv fn EdgeIndex.down(e: EdgeIndex, x: u64, y0: u64, y1: u64) -> f32 {
+    band_density(e.vertical, e.grid_w, x, y0, y1)
+}
+
+/// A region found in the picture, in pixels.
+@derive(Copy, Eq, Show)
+pub struct Region { x0: u32, y0: u32, x1: u32, y1: u32, score: f32 }
+
+/// A region in cells.
+@derive(Copy)
+priv struct CellBox { l: u64, t: u64, r: u64, b: u64, score: f32 }
+
+/// The order of two scores, neither of which is NaN.
+pub fn by_score(a: f32, b: f32) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+priv fn CellBox.area(c: CellBox) -> u64 { (c.r - c.l) * (c.b - c.t) }
+
+/// Cells either side of the pointer that must carry a line for it to be a border, not a glyph.
+const PROBE_HALF: u64 = 8
+const MAX_BORDERS: u64 = 8
+const MIN_LINE: f32 = 0.62
+/// The least distance between two borders on one side.
+const BORDER_GAP: u64 = 6
+
+/// The borders met going from `at` towards `end` in lines of `edges`, nearest first, crossing
+/// the pointer's line at `cross` and carrying an edge along `from..to`.
+priv fn borders(edges: BitLines, lines: u64, up: bool, at: u64, end: u64, cross: u64, from: u64, to: u64) -> Vec<u64> {
+    let found: Vec<u64> = Vec.with_capacity(MAX_BORDERS + 1)
+    let i = at
+    while i != end && found.len() < MAX_BORDERS {
+        let far = found.is_empty() || distance(found[found.len() - 1], i) >= BORDER_GAP
+        if far && edges.is_set(i, cross) && band_density(edges, lines, i, from, to) >= MIN_LINE { found.push(i) }
+        i = if up { i + 1 } else { i - 1 }
+    }
+    // The area's own edge, for a card flush with its window.
+    if found.is_empty() || distance(found[found.len() - 1], end) >= BORDER_GAP {
+        found.push(if up { end - 1 } else { end })
+    }
+    found
+}
+
+priv fn distance(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+/// How well the four sides of a box carry an edge, if each half of each does.
+priv fn EdgeIndex.score(e: EdgeIndex, l: u64, t: u64, r: u64, b: u64) -> Option<f32> {
+    let w = r - l
+    let h = b - t
+    // Corners are often round.
+    let inset_x = std.num.min(w / 10, 10)
+    let inset_y = std.num.min(h / 10, 10)
+    let x0 = l + inset_x
+    let x1 = r - inset_x
+    let y0 = t + inset_y
+    let y1 = b - inset_y
+    if x1 <= x0 + 2 || y1 <= y0 + 2 { return .None }
+    let mx = (x0 + x1) / 2
+    let my = (y0 + y1) / 2
+    // Halves, so that a long border does not pair with one that stops short of its corner.
+    let top_l = e.across(t, x0, mx)
+    let top_r = e.across(t, mx, x1)
+    if top_l < 0.50 || top_r < 0.50 { return .None }
+    let bot_l = e.across(b, x0, mx)
+    let bot_r = e.across(b, mx, x1)
+    if bot_l < 0.50 || bot_r < 0.50 { return .None }
+    let left_t = e.down(l, y0, my)
+    let left_b = e.down(l, my, y1)
+    if left_t < 0.50 || left_b < 0.50 { return .None }
+    let right_t = e.down(r, y0, my)
+    let right_b = e.down(r, my, y1)
+    if right_t < 0.50 || right_b < 0.50 { return .None }
+    let top = (top_l + top_r) * 0.5
+    let bottom = (bot_l + bot_r) * 0.5
+    let left = (left_t + left_b) * 0.5
+    let right = (right_t + right_b) * 0.5
+    let least_half = top_l.min(top_r).min(bot_l).min(bot_r).min(left_t).min(left_b).min(right_t).min(right_b)
+    let average = (top + bottom + left + right) * 0.25
+    let score = 0.55 * average + 0.45 * least_half
+    if score >= 0.70 { .Some(score) } else { .None }
+}
+
+/// The regions around the pixel (`px`, `py`) inside `area`, smallest first, at most four.
+pub fn EdgeIndex.regions_around(e: EdgeIndex, px: u32, py: u32, area: PixelRect, source: Pixels) -> Vec<Region> {
+    let results: Vec<Region> = []
+    if e.grid_w == 0 || e.grid_h == 0 { return results }
+    let s = e.step
+    let cx = std.num.min(px.to_u64() / s, e.grid_w - 1)
+    let cy = std.num.min(py.to_u64() / s, e.grid_h - 1)
+    let rx0 = std.num.min(area.x.to_u64() / s, e.grid_w - 1)
+    let ry0 = std.num.min(area.y.to_u64() / s, e.grid_h - 1)
+    let rx1 = std.num.min(std.num.max((area.x.to_u64() + area.width.to_u64()) / s, rx0 + 1), e.grid_w)
+    let ry1 = std.num.min(std.num.max((area.y.to_u64() + area.height.to_u64()) / s, ry0 + 1), e.grid_h)
+    if cx < rx0 || cx >= rx1 || cy < ry0 || cy >= ry1 { return results }
+
+    let py0 = std.num.max(cy.saturating_sub(PROBE_HALF), ry0)
+    let py1 = std.num.min(cy + PROBE_HALF + 1, ry1)
+    let px0 = std.num.max(cx.saturating_sub(PROBE_HALF), rx0)
+    let px1 = std.num.min(cx + PROBE_HALF + 1, rx1)
+    let lefts = borders(e.vertical, e.grid_w, false, std.num.max(cx.saturating_sub(2), rx0), rx0, cy, py0, py1)
+    let rights = borders(e.vertical, e.grid_w, true, std.num.min(cx + 2, rx1), rx1, cy, py0, py1)
+    let tops = borders(e.horizontal, e.grid_h, false, std.num.max(cy.saturating_sub(2), ry0), ry0, cx, px0, px1)
+    let bottoms = borders(e.horizontal, e.grid_h, true, std.num.min(cy + 2, ry1), ry1, cx, px0, px1)
+
+    let boxes: Vec<CellBox> = []
+    let whole = std.num.max((rx1 - rx0) * (ry1 - ry0), 1).to_f32()
+    for l in lefts {
+        for r in rights {
+            if r <= l || r - l < MIN_REGION_CELLS { continue }
+            let w = r - l
+            for t in tops {
+                for b in bottoms {
+                    if b <= t || b - t < MIN_REGION_CELLS { continue }
+                    let h = b - t
+                    if w > h * 24 || h > w * 24 { continue }
+                    if (w * h).to_f32() / whole > 0.95 { continue }
+                    if e.score(l, t, r, b) is .Some(score) { boxes.push(CellBox { l, t, r, b, score }) }
+                }
+            }
+        }
+    }
+    boxes.sort_by { a, b => if a.area() == b.area() { by_score(b.score, a.score) } else { a.area().cmp(b.area()) } }
+
+    for c in boxes {
+        let known = false
+        for k in results {
+            known = known
+                || (distance(k.x0.to_u64() / s, c.l) <= 4
+                    && distance(k.y0.to_u64() / s, c.t) <= 4
+                    && distance(k.x1.to_u64() / s, c.r) <= 4
+                    && distance(k.y1.to_u64() / s, c.b) <= 4)
+        }
+        if known { continue }
+        // Each edge moves to the exact pixel where the color changes most.
+        let y0 = (c.t * s).to_u32()
+        let y1 = (c.b * s).to_u32()
+        let x0 = refine(source, true, (c.l * s).to_u32(), y0, y1, s.to_u32())
+        let x1 = refine(source, true, (c.r * s).to_u32(), y0, y1, s.to_u32())
+        y0 = refine(source, false, y0, x0, x1, s.to_u32())
+        y1 = refine(source, false, y1, x0, x1, s.to_u32())
+        if x1 > x0 + 4 && y1 > y0 + 4 {
+            results.push(Region { x0, y0, x1, y1, score: c.score })
+            if results.len() >= 4 { break }
+        }
+    }
+    results
+}
+
+/// The line within `radius` of `at` with the strongest edge along `from..to`: a column if
+/// `upright`, else a row.
+priv fn refine(source: Pixels, upright: bool, at: u32, from: u32, to: u32, radius: u32) -> u32 {
+    let limit = if upright { source.width } else { source.height }
+    if limit < 3 || to <= from { return at }
+    let first = std.num.max(at.saturating_sub(radius), 1)
+    let last = std.num.min(at + radius, limit - 1)
+    let step = std.num.max((to - from) / 16, 1)
+    let best = at
+    let best_energy: u32 = 0
+    for line in first..last + 1 {
+        let energy: u32 = 0
+        let along = from + step
+        while along < to {
+            let (x, y) = if upright { (line, along) } else { (along, line) }
+            let here = y.to_u64() * source.stride + x.to_u64() * 4
+            let before = if upright { here - 4 } else { here - source.stride }
+            if here + 3 < source.data.len() { energy += contrast(source.data, here, before) }
+            along += step
+        }
+        if energy > best_energy {
+            best_energy = energy
+            best = line
+        }
+    }
+    best
+}
+
+/// The largest difference in a color channel of two pixels; both orders keep alpha last.
+@inline
+priv fn contrast(data: [u8], a: u64, b: u64) -> u32 {
+    let most: u8 = 0
+    for k in 0..3 {
+        let p = data[a + k]
+        let q = data[b + k]
+        let d = if p > q { p - q } else { q - p }
+        if d > most { most = d }
+    }
+    most.to_u32()
+}

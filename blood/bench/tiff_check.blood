@@ -1,0 +1,20 @@
+/// Writes TIFF files to a folder for another program to read back.
+namespace tiff_check
+
+pub fn main() needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, pix.PictureError } {
+    let folder = std.os.args()[0].clone()
+    let d = pixbench.Dice { state: 7 }
+    for i in 0..6u32 {
+        let w = 40 + d.below(1500)
+        let h = 30 + d.below(1200)
+        let f = pixbench.scramble(mut d, w, h)
+        // Noise fills the table of codes many times over.
+        for k in 0..f.data.len() {
+            if i >= 3 && k % 4 != 3 { f.data[k] = d.below(256).to_u8() }
+            if i % 2 == 1 && k % 4 == 3 { f.data[k] = d.below(256).to_u8() }
+        }
+        let p = pix.Picture.from_rgba(w, h, move f.data)?
+        std.sys.Fs.write("$folder/$i.tiff", p.encode(.Tiff, 2.0, 92)?)?
+        std.sys.Fs.write("$folder/$i.png", p.encode(.Png, 2.0, 92)?)?
+    }
+}

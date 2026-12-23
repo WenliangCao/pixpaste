@@ -1,0 +1,74 @@
+namespace pixbench
+
+/// The same numbers as `Dice` in the Rust examples.
+pub struct Dice { state: u64 }
+
+@overflow(wrap)
+pub fn Dice.next(mut d: Dice) -> u64 {
+    d.state += 0x9E37_79B9_7F4A_7C15
+    let z = d.state
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+pub fn Dice.below(mut d: Dice, n: u32) -> u32 { (((d.next() >> 32) * n.to_u64()) >> 32).to_u32() }
+
+/// A number in `low..high` with two decimals.
+pub fn Dice.between(mut d: Dice, low: i32, high: i32) -> f64 {
+    low.to_f64() + d.below(((high - low) * 100).to_u32()).to_f64() / 100.0
+}
+
+pub struct Frame { width: u32, height: u32, data: Vec<u8> }
+
+pub fn Frame.new(width: u32, height: u32) -> Frame {
+    Frame { width, height, data: Vec.filled(width.to_u64() * height.to_u64() * 4, 0) }
+}
+
+pub fn Frame.fill(mut f: Frame, x0: u32, y0: u32, x1: u32, y1: u32, r: u8, g: u8, b: u8) {
+    for y in y0..std.num.min(y1, f.height) {
+        for x in x0..std.num.min(x1, f.width) {
+            let at = (y.to_u64() * f.width.to_u64() + x.to_u64()) * 4
+            f.data[at] = b
+            f.data[at + 1] = g
+            f.data[at + 2] = r
+            f.data[at + 3] = 255
+        }
+    }
+}
+
+pub fn Frame.pixels(f: Frame) -> pix.Pixels {
+    pix.Pixels { data: f.data, width: f.width, height: f.height, stride: f.width.to_u64() * 4 }
+}
+
+/// The desktop that `bench_core.rs` draws.
+pub fn desktop(w: u32, h: u32) -> Frame {
+    let f = Frame.new(w, h)
+    f.fill(0, 0, w, h, 28, 30, 36)
+    f.fill(0, 0, w / 5, h, 22, 24, 29)
+    f.fill(w / 5 + 40, 80, w - 60, h - 80, 40, 43, 52)
+    for col in 0..3u32 {
+        let x0 = w / 5 + 80 + col * ((w * 3 / 5) / 3)
+        f.fill(x0, 140, x0 + (w * 3 / 5) / 3 - 40, h / 2, 248, 249, 251)
+        f.fill(x0 + 24, h / 2 - 110, x0 + 220, h / 2 - 40, 10, 132, 255)
+    }
+    f
+}
+
+/// Random rectangles, some of them hard to tell from what is behind them.
+pub fn scramble(mut d: Dice, w: u32, h: u32) -> Frame {
+    let f = Frame.new(w, h)
+    f.fill(0, 0, w, h, d.below(256).to_u8(), d.below(256).to_u8(), d.below(256).to_u8())
+    for _ in 0..30u32 {
+        let x = d.below(w)
+        let y = d.below(h)
+        let right = x + 8 + d.below(w / 2)
+        let bottom = y + 8 + d.below(h / 2)
+        let shade = d.below(236)
+        let red = shade + d.below(20)
+        let green = shade + d.below(20)
+        let blue = shade + d.below(20)
+        f.fill(x, y, right, bottom, red.to_u8(), green.to_u8(), blue.to_u8())
+    }
+    f
+}

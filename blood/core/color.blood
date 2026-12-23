@@ -1,0 +1,54 @@
+namespace pix
+
+@derive(Copy, Eq, Show)
+pub struct Rgb { r: u8 = 0, g: u8 = 0, b: u8 = 0 }
+
+@derive(Copy, Eq)
+pub enum ColorFormat { Hex, Rgb }
+
+pub fn Rgb.new(r: u8, g: u8, b: u8) -> Rgb { Rgb { r, g, b } }
+
+const HEX: [u8; 16] = b"0123456789ABCDEF"
+
+/// `#1A2B3C`, or `26, 43, 60`.
+pub fn Rgb.text(c: Rgb, format: ColorFormat) -> str {
+    match format {
+        .Hex => {
+            let out: str = "#"
+            for v in [c.r, c.g, c.b] {
+                out.push_byte(HEX[(v >> 4).to_u64()])
+                out.push_byte(HEX[(v & 15).to_u64()])
+            }
+            out
+        }
+        .Rgb => "${c.r}, ${c.g}, ${c.b}"
+    }
+}
+
+/// The color of a pixel, or nothing outside the picture.
+@inline
+pub fn Pixels.at(p: Pixels, x: i64, y: i64) -> Option<Rgb> {
+    if x < 0 || y < 0 || x >= p.width.to_i64() || y >= p.height.to_i64() { return .None }
+    let at = y.to_u64() * p.stride + x.to_u64() * 4
+    if at + 3 >= p.data.len() { return .None }
+    let first = p.data[at]
+    let green = p.data[at + 1]
+    let third = p.data[at + 2]
+    .Some(if p.rgba { Rgb.new(first, green, third) } else { Rgb.new(third, green, first) })
+}
+
+pub const LOUPE_COLUMNS: u64 = 13
+pub const LOUPE_ROWS: u64 = 9
+
+/// The pixels around the pointer, row by row.
+pub struct Loupe { center: Rgb, cells: Vec<Option<Rgb>> }
+
+pub fn Pixels.loupe(p: Pixels, cx: u32, cy: u32) -> Loupe {
+    let cells: Vec<Option<Rgb>> = Vec.with_capacity(LOUPE_COLUMNS * LOUPE_ROWS)
+    let left = cx.to_i64() - (LOUPE_COLUMNS / 2).to_i64()
+    let top = cy.to_i64() - (LOUPE_ROWS / 2).to_i64()
+    for y in top..top + LOUPE_ROWS.to_i64() {
+        for x in left..left + LOUPE_COLUMNS.to_i64() { cells.push(p.at(x, y)) }
+    }
+    Loupe { center: p.at(cx.to_i64(), cy.to_i64()) ?? Rgb {}, cells }
+}

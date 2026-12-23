@@ -1,0 +1,271 @@
+/// Pictures as files: PNG tagged as sRGB, JPEG and TIFF, each with the density of its display.
+namespace pix
+
+@derive(Copy, Eq, Show)
+pub enum Format { Png, Jpeg, Tiff }
+
+pub fn Format.extension(f: Format) -> str {
+    match f {
+        .Png => "png"
+        .Jpeg => "jpg"
+        .Tiff => "tiff"
+    }
+}
+
+/// The format's name in the settings file.
+pub fn Format.id(f: Format) -> str {
+    match f {
+        .Png => "png"
+        .Jpeg => "jpeg"
+        .Tiff => "tiff"
+    }
+}
+
+/// The format of a file extension or a name from the settings file.
+pub fn Format.named(name: str) -> Option<Format> {
+    let n = name.lower()
+    if n == "png" {
+        .Some(.Png)
+    } else if n == "jpg" || n == "jpeg" {
+        .Some(.Jpeg)
+    } else if n == "tif" || n == "tiff" {
+        .Some(.Tiff)
+    } else {
+        .None
+    }
+}
+
+/// From this quality on, JPEG keeps color at full resolution.
+const FULL_COLOR_QUALITY: u32 = 90
+
+/// The file for a picture taken at `scale`, 72 dots per inch at 1x.
+pub fn Picture.encode(p: Picture, format: Format, scale: f64, quality: u32) -> Vec<u8> fails { PictureError } {
+    let dpi = 72.0 * scale.max(1.0)
+    try {
+        match format {
+            .Png => with_density(image.png_encode(p.raw)?, (dpi / 0.0254).round().to_u32())
+            .Jpeg => encode_jpeg(p, dpi.round().to_u32(), std.num.min(std.num.max(quality, 60), 100))?
+            .Tiff => encode_tiff(p, dpi.round().to_u32())
+        }
+    } catch {
+        image.Error.PixelLimit { w, h } => fail PictureError { reason: "${w}×$h pixels are too many" }
+        image.Error.Malformed | image.Error.Unsupported => fail PictureError { reason: "the picture cannot be encoded" }
+    }
+}
+
+priv fn encode_jpeg(p: Picture, dpi: u32, quality: u32) -> Vec<u8> fails { image.Error } {
+    let file = if p.opaque {
+        jpeg_of(p.raw, quality)?
+    } else {
+        // JPEG has no alpha: clear corners turn white.
+        let white = image.flatten_rgba(p.raw, 0x00ff_ffff)?
+        jpeg_of(white, quality)?
+    }
+    // The JFIF header leads the file: its unit is inches, then the density across and down.
+    file[13] = 1
+    for at in [14u64, 16] {
+        file[at] = (dpi >> 8).to_u8()
+        file[at + 1] = dpi.to_u8()
+    }
+    file
+}
+
+priv fn jpeg_of(raw: image.Image, quality: u32) -> Vec<u8> fails { image.Error } {
+    if quality >= FULL_COLOR_QUALITY { image.jpeg_encode(raw, quality)? } else { image.jpeg_encode_420(raw, quality)? }
+}
+
+/// Where the first chunk after a PNG's header starts.
+const AFTER_HEADER: u64 = 33
+
+/// `png` with chunks that say it is sRGB and how dense it is.
+priv fn with_density(png: Vec<u8>, per_meter: u32) -> Vec<u8> {
+    let file: Vec<u8> = Vec.with_capacity_u8(png.len() + 34)
+    file.push_bytes(png.view_of()[..AFTER_HEADER])
+    push_chunk(mut file, b"sRGB", b"\x00")
+    let density: Vec<u8> = []
+    push_be32(mut density, per_meter)
+    push_be32(mut density, per_meter)
+    density.push(1)
+    push_chunk(mut file, b"pHYs", density)
+    file.push_bytes(png.view_of()[AFTER_HEADER..])
+    file
+}
+
+priv fn push_be32(mut out: Vec<u8>, v: u32) {
+    for shift in [24u32, 16, 8, 0] { out.push((v >> shift).to_u8()) }
+}
+
+priv fn push_chunk(mut out: Vec<u8>, name: [u8; 4], data: [u8]) {
+    push_be32(mut out, data.len().to_u32())
+    let start = out.len()
+    out.push_bytes(name)
+    out.push_bytes(data)
+    push_be32(mut out, std.hash.crc32(out.view_of()[start..]))
+}
+
+priv fn push_le16(mut out: Vec<u8>, v: u32) {
+    out.push(v.to_u8())
+    out.push((v >> 8).to_u8())
+}
+
+priv fn push_le32(mut out: Vec<u8>, v: u32) {
+    push_le16(mut out, v & 0xffff)
+    push_le16(mut out, v >> 16)
+}
+
+/// One field of a TIFF directory, whose value fits it or is an offset.
+priv fn push_field(mut out: Vec<u8>, tag: u32, kind: u32, count: u32, value: u32) {
+    push_le16(mut out, tag)
+    push_le16(mut out, kind)
+    push_le32(mut out, count)
+    push_le32(mut out, value)
+}
+
+const TIFF_SHORT: u32 = 3
+const TIFF_LONG: u32 = 4
+const TIFF_RATIONAL: u32 = 5
+const TIFF_LZW: u32 = 5
+/// Bytes of pixels in a strip.
+const STRIP_BYTES: u64 = 1000000
+
+/// Lossless, compressed with LZW. Alpha, where there is any, is the fourth sample.
+priv fn encode_tiff(p: Picture, dpi: u32) -> Vec<u8> {
+    let samples: u32 = if p.opaque { 3 } else { 4 }
+    let width = p.raw.w.to_u64()
+    let height = p.raw.h.to_u64()
+    let row = width * samples.to_u64()
+    let strip_rows = std.num.min(std.num.max(STRIP_BYTES / row, 1), height)
+    let strips = (height + strip_rows - 1) / strip_rows
+
+    let out: Vec<u8> = Vec.with_capacity_u8(row * height / 4 + 1024)
+    out.push_bytes(b"II*\x00")
+    push_le32(mut out, 0)
+    let offsets: Vec<u32> = []
+    let lengths: Vec<u32> = []
+    let plain: Vec<u8> = Vec.with_capacity_u8(strip_rows * row)
+    let table = LzwTable.new()
+    for strip in 0..strips {
+        let first = strip * strip_rows * width * 4
+        let last = std.num.min((strip + 1) * strip_rows, height) * width * 4
+        let pixels: [u8] = p.raw.pixels.view_of()[first..last]
+        offsets.push(out.len().to_u32())
+        if p.opaque {
+            plain.clear()
+            push_rgb(pixels, mut plain)
+            table.pack(plain, mut out)
+        } else {
+            table.pack(pixels, mut out)
+        }
+        lengths.push(out.len().to_u32() - offsets[strip])
+    }
+    if out.len() % 2 == 1 { out.push(0) }
+
+    let depth_at = out.len().to_u32()
+    for _ in 0..samples { push_le16(mut out, 8) }
+    let density_at = out.len().to_u32()
+    push_le32(mut out, dpi)
+    push_le32(mut out, 1)
+    let offsets_at = out.len().to_u32()
+    for v in offsets { push_le32(mut out, v) }
+    let lengths_at = out.len().to_u32()
+    for v in lengths { push_le32(mut out, v) }
+
+    let directory = out.len().to_u32()
+    for k in 0..4u32 { out[4 + k.to_u64()] = (directory >> (8 * k)).to_u8() }
+    let one = strips == 1
+    push_le16(mut out, if p.opaque { 13 } else { 14 })
+    push_field(mut out, 256, TIFF_LONG, 1, p.raw.w)
+    push_field(mut out, 257, TIFF_LONG, 1, p.raw.h)
+    push_field(mut out, 258, TIFF_SHORT, samples, depth_at)
+    push_field(mut out, 259, TIFF_SHORT, 1, TIFF_LZW)
+    push_field(mut out, 262, TIFF_SHORT, 1, 2)
+    push_field(mut out, 273, TIFF_LONG, strips.to_u32(), if one { offsets[0] } else { offsets_at })
+    push_field(mut out, 277, TIFF_SHORT, 1, samples)
+    push_field(mut out, 278, TIFF_LONG, 1, strip_rows.to_u32())
+    push_field(mut out, 279, TIFF_LONG, strips.to_u32(), if one { lengths[0] } else { lengths_at })
+    push_field(mut out, 282, TIFF_RATIONAL, 1, density_at)
+    push_field(mut out, 283, TIFF_RATIONAL, 1, density_at)
+    push_field(mut out, 284, TIFF_SHORT, 1, 1)
+    push_field(mut out, 296, TIFF_SHORT, 1, 2)
+    if !p.opaque { push_field(mut out, 338, TIFF_SHORT, 1, 2) }
+    push_le32(mut out, 0)
+    out
+}
+
+/// Appends the color of each pixel, without alpha.
+priv fn push_rgb(pixels: [u8], mut out: Vec<u8>) {
+    let at: u64 = 0
+    while at + 4 <= pixels.len() {
+        out.push_bytes(pixels[at..at + 3])
+        at += 4
+    }
+}
+
+const LZW_CLEAR: u32 = 256
+const LZW_END: u32 = 257
+const LZW_FIRST: u32 = 258
+/// The table is cleared before a code would need 13 bits.
+const LZW_LAST: u32 = 4094
+const LZW_SLOTS: u64 = 16384
+
+/// The strings met so far, by their prefix's code and last byte.
+priv struct LzwTable {
+    /// `round << 32 | prefix << 8 | byte`, so that a new round needs no clearing.
+    keys: Vec<u64>
+    codes: Vec<u16>
+    round: u64
+}
+
+priv fn LzwTable.new() -> LzwTable {
+    LzwTable { keys: Vec.filled(LZW_SLOTS, 0), codes: Vec.filled(LZW_SLOTS, 0), round: 0 }
+}
+
+/// Appends codes to a file, the highest bit first.
+@derive(Copy)
+priv struct CodeWriter { bits: u64 = 0, count: u32 = 0, width: u32 = 9 }
+
+@inline @overflow(wrap)
+priv fn CodeWriter.put(mut w: CodeWriter, code: u32, mut out: Vec<u8>) {
+    w.bits = (w.bits << w.width.to_u64()) | code.to_u64()
+    w.count += w.width
+    while w.count >= 8 {
+        w.count -= 8
+        out.push((w.bits >> w.count.to_u64()).to_u8())
+    }
+}
+
+/// Appends `data` compressed.
+@overflow(wrap)
+priv fn LzwTable.pack(mut t: LzwTable, data: [u8], mut out: Vec<u8>) {
+    let w = CodeWriter {}
+    t.round += 1
+    w.put(LZW_CLEAR, mut out)
+    let next = LZW_FIRST
+    let prefix = data[0].to_u32()
+    for byte in data[1..] {
+        let key = (t.round << 32) | (prefix.to_u64() << 8) | byte.to_u64()
+        let slot = ((key & 0xfffff) * 0x9E37_79B1 >> 12) & (LZW_SLOTS - 1)
+        while t.keys[slot] != key && t.keys[slot] >> 32 == t.round { slot = (slot + 1) & (LZW_SLOTS - 1) }
+        if t.keys[slot] == key {
+            prefix = t.codes[slot].to_u32()
+            continue
+        }
+        w.put(prefix, mut out)
+        t.keys[slot] = key
+        t.codes[slot] = next.to_u16()
+        next += 1
+        if next == LZW_LAST {
+            w.put(LZW_CLEAR, mut out)
+            t.round += 1
+            next = LZW_FIRST
+            w.width = 9
+        } else if next >= 1u32 << w.width {
+            w.width += 1
+        }
+        prefix = byte.to_u32()
+    }
+    w.put(prefix, mut out)
+    if next + 1 >= 1u32 << w.width && w.width < 12 { w.width += 1 }
+    w.put(LZW_END, mut out)
+    if w.count > 0 { out.push((w.bits << (8 - w.count).to_u64()).to_u8()) }
+}
