@@ -181,52 +181,52 @@ impl VisualEdgeIndex {
             };
         }
 
-        let (r, g, b) = match buf.format {
-            PixelFormat::Bgra8 => (2usize, 1usize, 0usize),
-            PixelFormat::Rgba8 => (0, 1, 2),
-            PixelFormat::Argb8 => (1, 2, 3),
+        let first = match buf.format {
+            PixelFormat::Bgra8 | PixelFormat::Rgba8 => 0,
+            PixelFormat::Argb8 => 1,
         };
-        let differ = |p: &[u8; 4], q: &[u8; 4]| {
-            let d = p[r]
-                .abs_diff(q[r])
-                .max(p[g].abs_diff(q[g]))
-                .max(p[b].abs_diff(q[b]));
-            d >= EDGE_THRESHOLD
-        };
-
         let mut horizontal = BitLines::new(grid_h, grid_w);
         let mut vertical = BitLines::new(grid_w, grid_h);
-        // Up to 64 rows of each column: a column's word is written once, when it is full.
-        let mut column_words = vec![0u64; grid_w];
-        // The cells of this row and the last, side by side; fewer if the buffer ends early.
-        let mut row = Vec::<[u8; 4]>::with_capacity(grid_w);
-        let mut above = Vec::with_capacity(grid_w);
+        let words = horizontal.words_per_line;
+        // Up to 64 rows of the cells that differ from the one to the left, row by row; a
+        // block of 64 x 64 is turned into 64 words of columns at once.
+        let mut block = vec![0u64; words * 64];
+        // The cells of this row and the last. Where the buffer ends early, both hold the
+        // same cells, so no edge shows between them.
+        let mut row = Planes::new(words);
+        let mut above = row.clone();
+        let mut left = row.clone();
+        let mut cells = vec![[0u8; 4]; grid_w];
         for gy in 0..grid_h {
             std::mem::swap(&mut row, &mut above);
-            row.clear();
             let start = (gy * stride_px * buf.bytes_per_row).min(buf.data.len());
             let pixels = buf.data[start..].as_chunks::<4>().0;
-            row.extend(pixels.iter().step_by(stride_px).take(grid_w));
-
-            let line = &mut horizontal.words[gy * horizontal.words_per_line..];
-            for (word, (cells, above)) in line.iter_mut().zip(row.chunks(64).zip(above.chunks(64)))
-            {
-                let mut differs = [false; 64];
-                for (d, (cell, above)) in differs.iter_mut().zip(cells.iter().zip(above)) {
-                    *d = differ(cell, above);
-                }
-                for (bits, eight) in differs.as_chunks::<8>().0.iter().enumerate() {
-                    let byte = (0..8).fold(0, |byte, i| byte | u64::from(eight[i]) << i);
-                    *word |= byte << (bits * 8);
-                }
+            let read = gather(pixels, stride_px, &mut cells);
+            row.fill(&cells[..read], first, &above);
+            if gy > 0 {
+                row.differing(&above, &mut horizontal.words[gy * words..][..words]);
             }
-            let pairs = row.iter().zip(row.iter().skip(1));
-            for (word, (left, cell)) in column_words[1..].iter_mut().zip(pairs) {
-                *word |= u64::from(differ(cell, left)) << (gy % 64);
+            left.fill_shifted(&row);
+            let line = &mut block[gy % 64 * words..][..words];
+            row.differing(&left, line);
+            // Past the last cell read there is nothing to differ.
+            if let Some((word, rest)) = line[read / 64..].split_first_mut() {
+                *word &= (1 << (read % 64)) - 1;
+                rest.fill(0);
             }
             if gy % 64 == 63 || gy == grid_h - 1 {
-                for (gx, word) in column_words.iter_mut().enumerate() {
-                    vertical.words[gx * vertical.words_per_line + gy / 64] = std::mem::take(word);
+                block[(gy % 64 + 1) * words..].fill(0);
+                for (at, columns) in vertical
+                    .words
+                    .chunks_mut(vertical.words_per_line * 64)
+                    .enumerate()
+                {
+                    let mut square = std::array::from_fn(|y| block[y * words + at]);
+                    transpose(&mut square);
+                    let column = columns.chunks_mut(vertical.words_per_line);
+                    for (column, word) in column.zip(square) {
+                        column[gy / 64] = word;
+                    }
                 }
             }
         }
@@ -515,6 +515,98 @@ impl VisualEdgeIndex {
     }
 }
 
+/// Copies every `stride`th pixel to `cells` and returns how many there were.
+fn gather(pixels: &[[u8; 4]], stride: usize, cells: &mut [[u8; 4]]) -> usize {
+    if stride == 1 {
+        let read = pixels.len().min(cells.len());
+        cells[..read].copy_from_slice(&pixels[..read]);
+        return read;
+    }
+    let pairs = pixels.as_chunks::<2>().0;
+    for (cell, pair) in cells.iter_mut().zip(pairs) {
+        *cell = pair[0];
+    }
+    pairs.len().min(cells.len())
+}
+
+/// A row of cells, each color channel apart, in groups of 64.
+///
+/// The loops over it run on arrays of a fixed size and have no conditions, so the compiler
+/// turns them into vector instructions, 16 cells at a time.
+#[derive(Clone)]
+struct Planes([Vec<[u8; 64]>; 3]);
+
+impl Planes {
+    fn new(groups: usize) -> Self {
+        Self(std::array::from_fn(|_| vec![[0; 64]; groups]))
+    }
+
+    /// Takes the colors of `cells`, whose first channel is at `first`; the rest of the row
+    /// is that of `above`.
+    fn fill(&mut self, cells: &[[u8; 4]], first: usize, above: &Self) {
+        let [r, g, b] = self.0.each_mut().map(|plane| plane.as_flattened_mut());
+        let shift = first * 8;
+        for (((r, g), b), cell) in r.iter_mut().zip(&mut *g).zip(&mut *b).zip(cells) {
+            let [c0, c1, c2, _] = (u32::from_le_bytes(*cell) >> shift).to_le_bytes();
+            (*r, *g, *b) = (c0, c1, c2);
+        }
+        for (plane, above) in [r, g, b].into_iter().zip(&above.0) {
+            plane[cells.len()..].copy_from_slice(&above.as_flattened()[cells.len()..]);
+        }
+    }
+
+    /// Takes the cells of `row`, each one place further right.
+    fn fill_shifted(&mut self, row: &Self) {
+        for (plane, row) in self.0.iter_mut().zip(&row.0) {
+            let (plane, row) = (plane.as_flattened_mut(), row.as_flattened());
+            plane[0] = row[0];
+            plane[1..].copy_from_slice(&row[..row.len() - 1]);
+        }
+    }
+
+    /// Sets the bits of `line` where a channel differs enough from the one in `other`.
+    fn differing(&self, other: &Self, line: &mut [u64]) {
+        let [r, g, b] = &self.0;
+        let [other_r, other_g, other_b] = &other.0;
+        let groups = r.iter().zip(g).zip(b);
+        let others = other_r.iter().zip(other_g).zip(other_b);
+        for ((word, ((r, g), b)), ((or, og), ob)) in line.iter_mut().zip(groups).zip(others) {
+            let mut differs = [0u8; 64];
+            for i in 0..64 {
+                let most = r[i]
+                    .abs_diff(or[i])
+                    .max(g[i].abs_diff(og[i]))
+                    .max(b[i].abs_diff(ob[i]));
+                differs[i] = u8::from(most >= EDGE_THRESHOLD);
+            }
+            *word = 0;
+            for (i, eight) in differs.as_chunks::<8>().0.iter().enumerate() {
+                // Gathers the lowest bit of each byte in the top byte.
+                let byte = u64::from_le_bytes(*eight).wrapping_mul(0x0102_0408_1020_4080) >> 56;
+                *word |= byte << (i * 8);
+            }
+        }
+    }
+}
+
+/// Turns rows of bits into columns: bit `x` of word `y` becomes bit `y` of word `x`.
+fn transpose(square: &mut [u64; 64]) {
+    let mut half = 32;
+    let mut mask = u64::MAX >> 32;
+    while half > 0 {
+        for pair in square.chunks_exact_mut(half * 2) {
+            let (low, high) = pair.split_at_mut(half);
+            for (l, h) in low.iter_mut().zip(high) {
+                let moved = ((*l >> half) ^ *h) & mask;
+                *h ^= moved;
+                *l ^= moved << half;
+            }
+        }
+        half /= 2;
+        mask ^= mask << half;
+    }
+}
+
 /// The edge cells of `from..to` in `line` and the lines beside it, per cell of its length.
 #[inline]
 fn band_density(edges: &BitLines, lines: usize, line: usize, from: usize, to: usize) -> f32 {
@@ -789,6 +881,62 @@ impl DisplayDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The index marks exactly the cells that the definition does, whatever the width, the
+    /// order of the channels and the alpha, and also where the buffer ends early.
+    #[test]
+    fn the_index_marks_what_the_definition_says() {
+        let mut seed = 7u32;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            // Around the threshold, so that both answers are common.
+            100 + (seed >> 24) as u8 % 20
+        };
+        for (width, height, scale, missing) in [
+            (70, 130, 1.0, 0),
+            (129, 65, 1.0, 777),
+            (641, 481, 2.0, 0),
+            (650, 482, 2.0, 641 * 4 * 90),
+        ] {
+            let stride = width as usize * 4 + 12;
+            let mut data: Vec<u8> = (0..stride * height as usize).map(|_| noise()).collect();
+            data.truncate(data.len() - missing);
+            for (format, color) in [
+                (PixelFormat::Bgra8, 0..3),
+                (PixelFormat::Rgba8, 0..3),
+                (PixelFormat::Argb8, 1..4),
+            ] {
+                let buf = PixelBufferRef {
+                    data: &data,
+                    width,
+                    height,
+                    bytes_per_row: stride,
+                    format,
+                };
+                let index = VisualEdgeIndex::build(&buf, scale);
+                let step = index.stride_px;
+                let cell = |x: usize, y: usize| {
+                    let at = y * step * stride + x * step * 4;
+                    data.get(at..at + 4)
+                };
+                let differ = |a: Option<&[u8]>, b: Option<&[u8]>| {
+                    let (Some(a), Some(b)) = (a, b) else {
+                        return false;
+                    };
+                    color.clone().any(|i| a[i].abs_diff(b[i]) >= EDGE_THRESHOLD)
+                };
+                for y in 0..index.grid_h {
+                    for x in 0..index.grid_w {
+                        let here = cell(x, y);
+                        let above = y > 0 && differ(here, cell(x, y - 1));
+                        let left = x > 0 && differ(here, cell(x - 1, y));
+                        assert_eq!(index.horizontal.get(y, x), above, "{x}, {y} {format:?}");
+                        assert_eq!(index.vertical.get(x, y), left, "{x}, {y} {format:?}");
+                    }
+                }
+            }
+        }
+    }
 
     fn make_synthetic_ui_buffer(w: u32, h: u32) -> Vec<u8> {
         // Light desktop background (#F0F0F2 in BGRA).
