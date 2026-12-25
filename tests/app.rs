@@ -133,6 +133,35 @@ fn a_pin_zooms_around_its_center_copies_and_closes() {
     app.wait_for("0 pins, error: None").unwrap();
 }
 
+/// A pin of a strip of 100 x 10 pt at (200, 150).
+#[component]
+fn StripPin() -> impl IntoElement {
+    AppStore::new().open_pin_window(PinImageData {
+        id: 1,
+        image: RgbaImage::new(200, 20, vec![200; 200 * 20 * 4]).unwrap(),
+        scale_factor: 2.0,
+        initial_bounds: Rect2f::new(200.0, 150.0, 100.0, 10.0),
+    });
+    view()
+}
+
+#[test]
+fn a_pin_of_a_thin_strip_keeps_its_size_and_proportions() {
+    let strip = (200.0, 150.0, 100.0, 10.0);
+    let mut app = start_desktop::<StripPin>();
+    app.wait_for("label:贴图").unwrap();
+    assert_eq!(window_frame(&mut app, PIN_WINDOW), strip);
+    app.press("label:贴图").unwrap();
+    // It is as small as a pin gets already.
+    app.press_key("-").unwrap();
+    assert_eq!(window_frame(&mut app, PIN_WINDOW), strip);
+    app.press_key("=").unwrap();
+    let (_, _, width, height) = window_frame(&mut app, PIN_WINDOW);
+    assert!((width - 112.0).abs() < 0.01 && (height - 11.2).abs() < 0.01);
+    app.press_key("0").unwrap();
+    assert_eq!(window_frame(&mut app, PIN_WINDOW), strip);
+}
+
 thread_local! {
     /// The frozen display of [`OverlayPreview`], as long as anything holds it.
     static FROZEN: RefCell<Option<Weak<CapturedDisplay>>> = const { RefCell::new(None) };

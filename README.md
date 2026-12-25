@@ -31,7 +31,7 @@ Pixpaste has no Dock icon and no window at launch. Open the app again to show it
 **Pins**
 
 - `T` pins the selection where it was, above all other windows.
-- Scroll to zoom from 25% to 500%. From 200% on the pixels stay sharp. `Option` + scroll changes the opacity.
+- Scroll to zoom from 25% to 500%, but no side shrinks below 24 pt. From 200% on the pixels stay sharp. `Option` + scroll changes the opacity.
 - A double click closes a pin. Copy, save and more are in its context menu.
 
 **Copy and save**

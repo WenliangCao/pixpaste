@@ -19,6 +19,7 @@ use nsh_core::storage::Storage;
 use pixpaste_core::RgbaImage;
 use pixpaste_core::config::{AppConfig, ImageFormat, SaveBehavior};
 use pixpaste_core::geometry::{Point2f, Rect2f};
+use pixpaste_core::pin::PinView;
 use pixpaste_core::platform::PermissionStatus;
 
 use crate::platform;
@@ -509,9 +510,8 @@ impl AppStore {
     pub fn open_pin_window(self, pin: PinImageData) {
         let pin_id = pin.id;
         let bounds = pin.initial_bounds;
-        let width = bounds.width.max(24.0) as f32;
-        let height = bounds.height.max(24.0) as f32;
-        let ratio = (width / height).max(0.05);
+        let (width, height) = (bounds.width as f32, bounds.height as f32);
+        let least = PinView::new(bounds.size()).least_size();
         let pin_shadow = self.config.with_untracked(|c| c.pin_shadow);
 
         let mut attrs = WindowAttributes::default();
@@ -527,8 +527,8 @@ impl AppStore {
         attrs.closable = Some(true);
         attrs.focusable = Some(true);
         attrs.activate = Some(false);
-        attrs.aspect_ratio = Some(Some(ratio));
-        attrs.min_size = Some(Some(size(px(24.0), px(24.0))));
+        attrs.aspect_ratio = Some(Some(width / height));
+        attrs.min_size = Some(Some(size(px(least.width as f32), px(least.height as f32))));
 
         let win = open_window(
             app_window()

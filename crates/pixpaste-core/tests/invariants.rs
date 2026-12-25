@@ -125,7 +125,7 @@ fn counterexample_pin_view_rejects_nan_and_infinity() {
     assert!(pin.opacity().is_finite());
     let bad = PinView::new(Size2f::new(f64::NAN, -5.0));
     let frame = bad.frame_around(Point2f::new(100.0, 100.0));
-    assert!(frame.width >= MIN_SIDE && frame.height >= MIN_SIDE);
+    assert!(frame.width.is_finite() && !frame.is_empty());
 }
 
 #[test]
@@ -347,7 +347,13 @@ proptest! {
         }
         let center = Point2f::new(cx, cy);
         let frame = pin.frame_around(center);
-        prop_assert!(frame.width >= MIN_SIDE && frame.height >= MIN_SIDE);
+        if bw > 0.0 && bh > 0.0 {
+            // The proportions stay, and no side gets small that was not.
+            prop_assert!((frame.width * bh - frame.height * bw).abs() < 1e-6 * bw * bh);
+            prop_assert!(frame.width >= MIN_SIDE.min(bw) - 1e-9);
+            prop_assert!(frame.height >= MIN_SIDE.min(bh) - 1e-9);
+        }
+        prop_assert!(!frame.is_empty());
         prop_assert!((frame.center().x - center.x).abs() < 1e-9);
         prop_assert!((frame.center().y - center.y).abs() < 1e-9);
     }
