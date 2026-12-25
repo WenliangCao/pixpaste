@@ -170,7 +170,7 @@ fn counterexample_draw_overlay_and_sampling_handle_overflow_without_panicking() 
 enum SelOp {
     Down(f64, f64, u32),
     Move(f64, f64, bool),
-    Up(f64, f64),
+    Up(f64, f64, bool),
     Nudge(i32, i32, bool, f64),
     SelectAll,
     Cancel,
@@ -180,7 +180,7 @@ fn sel_op_strategy() -> impl Strategy<Value = SelOp> {
     prop_oneof![
         (-100.0..1500.0, -100.0..1000.0, 1u32..=2).prop_map(|(x, y, c)| SelOp::Down(x, y, c)),
         (-100.0..1500.0, -100.0..1000.0, any::<bool>()).prop_map(|(x, y, s)| SelOp::Move(x, y, s)),
-        (-100.0..1500.0, -100.0..1000.0).prop_map(|(x, y)| SelOp::Up(x, y)),
+        (-100.0..1500.0, -100.0..1000.0, any::<bool>()).prop_map(|(x, y, s)| SelOp::Up(x, y, s)),
         (
             -20..=20,
             -20..=20,
@@ -301,7 +301,7 @@ proptest! {
             match op {
                 SelOp::Down(x, y, clicks) => { st.on_mouse_down(Point2f::new(x, y), clicks); }
                 SelOp::Move(x, y, shift) => { st.on_mouse_move(Point2f::new(x, y), shift); }
-                SelOp::Up(x, y) => { st.on_mouse_up(Point2f::new(x, y)); }
+                SelOp::Up(x, y, shift) => { st.on_mouse_up(Point2f::new(x, y), shift); }
                 SelOp::Nudge(dx, dy, resize, step) => {
                     let prev = st.selection;
                     st.nudge(dx, dy, resize, step);
@@ -760,7 +760,7 @@ fn counterexample_a_selection_resized_to_nothing_at_an_edge_keeps_a_pixel() {
         st.mode = SelectionMode::Selected;
         st.on_mouse_down(corner, 1);
         st.on_mouse_move(to, false);
-        st.on_mouse_up(to);
+        st.on_mouse_up(to, false);
         let pixels = d.local_rect_to_pixels(st.selection.unwrap());
         assert!(!pixels.is_empty(), "{:?} has no pixels", st.selection);
     }

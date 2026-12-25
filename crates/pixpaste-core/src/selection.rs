@@ -345,10 +345,14 @@ impl SelectionState {
         }
     }
 
-    /// Handle pointer release.
-    pub fn on_mouse_up(&mut self, pos: Point2f) -> SelectionAction {
+    /// Handle pointer release. `shift` is as for [`Self::on_mouse_move`].
+    pub fn on_mouse_up(&mut self, pos: Point2f, shift: bool) -> SelectionAction {
         let pos = self.clamp_point(pos);
-        self.cursor = pos;
+        // The last stretch may come with the release alone. A press that did not move stays
+        // a click, also beside the exact edge of a handle.
+        if pos != self.cursor {
+            self.on_mouse_move(pos, shift);
+        }
 
         match self.mode {
             SelectionMode::DraggingNew {
@@ -507,7 +511,7 @@ mod tests {
         st.set_smart_candidate(Some(smart));
 
         st.on_mouse_down(Point2f::new(100.0, 100.0), 1);
-        st.on_mouse_up(Point2f::new(101.0, 101.0));
+        st.on_mouse_up(Point2f::new(101.0, 101.0), false);
         assert_eq!(st.mode, SelectionMode::Selected);
         assert_eq!(st.selection, Some(smart));
         assert!(st.show_toolbar());
@@ -530,9 +534,63 @@ mod tests {
         // Grab BottomRight handle at (300, 300) and drag past TopLeft to (150, 140).
         st.on_mouse_down(Point2f::new(300.0, 300.0), 1);
         st.on_mouse_move(Point2f::new(150.0, 140.0), false);
-        st.on_mouse_up(Point2f::new(150.0, 140.0));
+        st.on_mouse_up(Point2f::new(150.0, 140.0), false);
 
         assert_eq!(st.selection, Some(Rect2f::new(150.0, 140.0, 50.0, 60.0)));
+    }
+
+    /// What a drag along `path` selects, with a window under it. The pointer goes down at
+    /// the first point and up at the last, which no move event reports if `silent`.
+    fn dragged(path: &[(f64, f64)], shift: bool, silent: bool) -> Option<Rect2f> {
+        let points: Vec<_> = path.iter().map(|&(x, y)| Point2f::new(x, y)).collect();
+        let mut st = SelectionState::new(bounds(), 2.0, points[0]);
+        st.set_smart_candidate(Some(Rect2f::new(40.0, 30.0, 500.0, 400.0)));
+        st.on_mouse_down(points[0], 1);
+        let moves = if silent {
+            1..points.len() - 1
+        } else {
+            1..points.len()
+        };
+        for to in &points[moves] {
+            st.on_mouse_move(*to, shift);
+        }
+        st.on_mouse_up(points[points.len() - 1], shift);
+        st.selection
+    }
+
+    #[test]
+    fn a_drag_ends_where_the_button_goes_up() {
+        let small = [(200.0, 150.0), (202.0, 152.0), (203.0, 152.0)];
+        assert_eq!(
+            dragged(&small, false, true),
+            Some(Rect2f::new(200.0, 150.0, 3.0, 2.0))
+        );
+        let large = [(200.0, 150.0), (260.0, 190.0), (280.0, 210.0)];
+        for path in [&small, &large] {
+            for shift in [false, true] {
+                assert_eq!(dragged(path, shift, true), dragged(path, shift, false));
+            }
+        }
+    }
+
+    #[test]
+    fn a_resize_and_a_move_end_where_the_button_goes_up() {
+        let start = Rect2f::new(100.0, 100.0, 200.0, 150.0);
+        let mut st = SelectionState::new(bounds(), 2.0, Point2f::new(0.0, 0.0));
+        st.selection = Some(start);
+        st.mode = SelectionMode::Selected;
+        st.on_mouse_down(Point2f::new(200.0, 170.0), 1);
+        st.on_mouse_up(Point2f::new(210.0, 175.0), false);
+        assert_eq!(st.selection, Some(start.translate(10.0, 5.0)));
+        assert_eq!(st.mode, SelectionMode::Selected);
+
+        // A click on a handle, off the edge, moves nothing.
+        st.on_mouse_down(Point2f::new(314.0, 258.0), 1);
+        st.on_mouse_up(Point2f::new(314.0, 258.0), false);
+        assert_eq!(st.selection, Some(start.translate(10.0, 5.0)));
+        st.on_mouse_down(Point2f::new(310.0, 255.0), 1);
+        st.on_mouse_up(Point2f::new(330.0, 265.0), false);
+        assert_eq!(st.selection, Some(Rect2f::new(110.0, 105.0, 220.0, 160.0)));
     }
 
     #[test]

@@ -246,12 +246,13 @@ fn surface(
                 return;
             };
             let drawing = overlay.with_untracked(OverlayState::is_drawing_mosaic);
+            // Shift is held.
+            let square = || color_format.get_untracked() == ColorFormat::Rgb;
             match e.phase {
                 TouchPhase::Start => {}
                 TouchPhase::Move if drawing => overlay.update(|o| o.drag_mosaic(to)),
                 TouchPhase::Move => overlay.update(|o| {
-                    let square = color_format.get_untracked() == ColorFormat::Rgb;
-                    o.selection.on_mouse_move(to, square);
+                    o.selection.on_mouse_move(to, square());
                 }),
                 TouchPhase::End | TouchPhase::Cancel if drawing => {
                     let mut covered = None;
@@ -270,7 +271,7 @@ fn surface(
                 }
                 TouchPhase::End | TouchPhase::Cancel => {
                     overlay.update(|o| {
-                        o.selection.on_mouse_up(to);
+                        o.selection.on_mouse_up(to, square());
                     });
                     refresh();
                 }
