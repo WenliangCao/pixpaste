@@ -180,9 +180,13 @@ impl OverlayState {
             self.detector
                 .query(self.selection.cursor, accessibility, Some(pixels), config);
         let kept = previous.and_then(|rect| {
-            self.candidates
-                .iter()
-                .position(|c| c.rect.approx_eq(rect, SAME_CANDIDATE))
+            // The nearest, as others may be within reach too.
+            let shifts = self.candidates.iter().map(|c| c.rect.edge_distance(rect));
+            shifts
+                .enumerate()
+                .filter(|(_, shift)| *shift <= SAME_CANDIDATE)
+                .min_by(|(_, a), (_, b)| a.total_cmp(b))
+                .map(|(i, _)| i)
         });
         self.picked &= kept.is_some();
         self.chosen = kept
@@ -293,6 +297,39 @@ mod tests {
         assert!(!overlay.shows_magnifier());
         refresh(&mut overlay);
         assert_eq!(overlay.size_label(), None);
+    }
+
+    #[test]
+    fn the_display_stays_chosen_over_a_window_that_nearly_fills_it() {
+        let bounds = Rect2f::new(0.0, 0.0, 400.0, 300.0);
+        let display = DisplayInfo {
+            id: 1,
+            name: "Main".to_owned(),
+            bounds,
+            scale_factor: 2.0,
+            pixel_width: 800,
+            pixel_height: 600,
+            is_primary: true,
+        };
+        let image = RgbaImage::new(800, 600, vec![255; 800 * 600 * 4]).unwrap();
+        let refresh = |o: &mut OverlayState| {
+            o.refresh_candidates(&[], &image.as_buffer(), DetectionConfig::default());
+        };
+        for margin in [3.5, 4.0, 5.0] {
+            let frame = Rect2f::new(margin, margin, 400.0 - 2.0 * margin, 300.0 - 2.0 * margin);
+            let at = Point2f::new(200.0, 150.0);
+            let mut overlay = OverlayState::new(display.clone(), &[window("App", frame)], at);
+            refresh(&mut overlay);
+            assert_eq!(overlay.selection.active_rect(), Some(frame));
+            overlay.cycle_candidate(1);
+            for x in [201.0, 202.0] {
+                overlay
+                    .selection
+                    .on_mouse_move(Point2f::new(x, 150.0), false);
+                refresh(&mut overlay);
+                assert_eq!(overlay.selection.active_rect(), Some(bounds), "{margin} pt");
+            }
+        }
     }
 
     #[test]

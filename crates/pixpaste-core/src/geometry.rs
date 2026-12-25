@@ -180,13 +180,20 @@ impl Rect2f {
         Self::new(x, y, w, h)
     }
 
+    /// How far apart the edges are, in points, for the edge where it is most.
+    #[inline]
+    pub fn edge_distance(self, other: Self) -> f64 {
+        (self.left() - other.left())
+            .abs()
+            .max((self.top() - other.top()).abs())
+            .max((self.right() - other.right()).abs())
+            .max((self.bottom() - other.bottom()).abs())
+    }
+
     /// True if all four edges are within `tolerance` points of `other`.
     #[inline]
     pub fn approx_eq(self, other: Self, tolerance: f64) -> bool {
-        (self.left() - other.left()).abs() <= tolerance
-            && (self.top() - other.top()).abs() <= tolerance
-            && (self.right() - other.right()).abs() <= tolerance
-            && (self.bottom() - other.bottom()).abs() <= tolerance
+        self.edge_distance(other) <= tolerance
     }
 
     /// Snap rectangle edges to physical pixel grid for `scale_factor`.
