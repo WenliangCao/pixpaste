@@ -343,7 +343,7 @@ impl RgbaImage {
         }
     }
 
-    /// Encodes as `format`, tagged as sRGB (PNG and TIFF) and with the density of a display of
+    /// Encodes as `format`, tagged as sRGB and with the density of a display of
     /// `scale_factor` (72 DPI per 1x). `jpeg_quality` is clamped to 60..=100.
     pub fn encode(
         &self,

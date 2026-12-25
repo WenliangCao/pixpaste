@@ -36,7 +36,7 @@ Pixpaste has no Dock icon and no window at launch. Open the app again to show it
 
 **Copy and save**
 
-- Copies are lossless. Files are PNG, JPEG or TIFF, in sRGB and with the density of a Retina display. Colors outside sRGB (Display P3) are clipped to it.
+- Copies are lossless. Files are PNG, JPEG or TIFF, marked as sRGB and with the density of a Retina display. Colors outside sRGB (Display P3) are clipped to it.
 
 ## Keyboard shortcuts
 

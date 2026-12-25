@@ -212,12 +212,13 @@ fn join_adler32(first: u32, second: u32, length: usize) -> u32 {
     (b << 16 | a) as u32
 }
 
-/// Encodes `pixels`, whose alpha is ignored, as JPEG.
+/// Encodes `pixels`, whose alpha is ignored, as JPEG, tagged as sRGB.
 pub fn jpeg(pixels: Pixels<'_>, dpi: f64, quality: u8) -> Result<Vec<u8>, String> {
     let side =
         |v: u32| u16::try_from(v).map_err(|_| format!("JPEG cannot hold a side of {v} pixels"));
     let (width, height) = (side(pixels.width)?, side(pixels.height)?);
     let density = dpi.round() as u16;
+    let profile = icc_profile();
     // Colors may be halved in both directions, which makes blocks of 16 x 16.
     let rows = pixels.strip_rows(16);
     let strips = pixels.strips(rows);
@@ -228,6 +229,9 @@ pub fn jpeg(pixels: Pixels<'_>, dpi: f64, quality: u8) -> Result<Vec<u8>, String
             density: (density, density),
             unit: jpeg_encoder::PixelDensityUnit::Inches,
         });
+        encoder
+            .add_icc_profile(&profile)
+            .map_err(|e| e.to_string())?;
         let (across, down) = match encoder.sampling_factor() {
             jpeg_encoder::SamplingFactor::F_1_1 => (8, 8),
             jpeg_encoder::SamplingFactor::F_2_2 => (16, 16),
@@ -548,6 +552,27 @@ mod tests {
         let [_, kind, count, at] = entries.into_iter().find(|e| e[0] == 34675).unwrap();
         assert_eq!(kind, 7);
         assert_eq!(file[at as usize..][..count as usize], icc_profile());
+    }
+
+    /// However many strips it was encoded in, the file has the profile once.
+    #[test]
+    fn a_jpeg_says_that_its_colors_are_srgb() {
+        for strips in [0, 10] {
+            let (data, height) = picture(700, strips, true);
+            let pixels = Pixels {
+                data: &data,
+                width: 700,
+                height,
+                opaque: true,
+            };
+            let file = jpeg(pixels, 144.0, 92).unwrap();
+            let mut decoder = jpeg_decoder::Decoder::new(&file[..]);
+            decoder.decode().unwrap();
+            assert_eq!(decoder.icc_profile(), Some(icc_profile()));
+            let name = b"ICC_PROFILE\0";
+            let times = file.windows(name.len()).filter(|w| w == name).count();
+            assert_eq!(times, 1);
+        }
     }
 
     /// The strips decode to what the encoder makes of the whole, to the last pixel.
