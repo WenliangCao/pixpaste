@@ -449,7 +449,10 @@ impl AppStore {
 
         if cfg.save_behavior == SaveBehavior::QuickSave {
             let target = dir.join(&file_name);
-            if let Err(e) = image.save(&target, cfg.image_format, scale_factor, cfg.jpeg_quality) {
+            // Two captures within a second have the same name.
+            if let Err(e) =
+                image.save_new(&target, cfg.image_format, scale_factor, cfg.jpeg_quality)
+            {
                 self.report_error(format!("保存失败: {e}"));
             }
             return;

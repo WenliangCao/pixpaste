@@ -13,7 +13,9 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::DragOptions;
 use nsh_testing::Headless;
-use pixpaste_core::{DisplayInfo, Point2f, Rect2f, RgbaImage, SaveBehavior, WindowCandidate};
+use pixpaste_core::{
+    DisplayInfo, ImageFormat, Point2f, Rect2f, RgbaImage, SaveBehavior, WindowCandidate,
+};
 
 #[test]
 fn settings_tabs_selects_switches_and_reset_work_end_to_end() {
@@ -314,6 +316,56 @@ fn saving_asks_where_and_takes_the_format_from_the_name_chosen() {
         "{name}"
     );
     std::fs::remove_file(&path).unwrap();
+}
+
+/// Two pictures and a button that saves both, one right after the other.
+#[component]
+fn TwoSaves() -> impl IntoElement {
+    let store = AppStore::new();
+    store.config.update(|c| {
+        c.save_behavior = SaveBehavior::QuickSave;
+        c.save_directory = Some(two_saves_dir().to_string_lossy().into_owned());
+    });
+    view()
+        .child(
+            view()
+                .label("save both")
+                .on_press(move |_: &PressEvent| {
+                    for shade in [10, 20] {
+                        store.save_cropped_image(flat(shade), 2.0);
+                    }
+                })
+                .child(text("save")),
+        )
+        .child(text(move || format!("error: {:?}", store.last_error.get())))
+}
+
+fn two_saves_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("two-saves-{}", std::process::id()))
+}
+
+fn flat(shade: u8) -> RgbaImage {
+    RgbaImage::new(6, 4, [shade, shade, shade, 255].repeat(24)).unwrap()
+}
+
+#[test]
+fn captures_saved_within_one_second_are_all_kept() {
+    let dir = two_saves_dir();
+    let mut app = start_desktop::<TwoSaves>();
+    app.wait_for("save").unwrap();
+    app.press("label:save both").unwrap();
+    app.wait_for("text:error: None").unwrap();
+    let saved: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|file| std::fs::read(file.unwrap().path()).unwrap())
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(saved.len(), 2);
+    for shade in [10, 20] {
+        let png = flat(shade).encode(ImageFormat::Png, 2.0, 92).unwrap();
+        assert!(saved.contains(&png), "the picture of shade {shade} is gone");
+    }
 }
 
 #[test]

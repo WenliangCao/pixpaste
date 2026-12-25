@@ -1,7 +1,9 @@
 //! Owned sRGB pixels of a capture: cropping and saving.
 
 use std::fmt;
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::prelude::*;
@@ -378,11 +380,39 @@ impl RgbaImage {
         jpeg_quality: u8,
     ) -> Result<(), String> {
         let bytes = self.encode(format, scale_factor, jpeg_quality)?;
-        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir)
-                .map_err(|e| format!("failed to create directory {}: {e}", dir.display()))?;
+        create_parent(path)?;
+        fs::write(path, bytes).map_err(|e| not_written(path, &e))
+    }
+
+    /// Saves as [`Self::save`] does, but never over a file that is there: if `path` is taken,
+    /// `name.png` becomes `name_2.png`, then `name_3.png` and so on. Returns the path used.
+    pub fn save_new(
+        &self,
+        path: &Path,
+        format: ImageFormat,
+        scale_factor: f64,
+        jpeg_quality: u8,
+    ) -> Result<PathBuf, String> {
+        let bytes = self.encode(format, scale_factor, jpeg_quality)?;
+        create_parent(path)?;
+        let mut free = path.to_owned();
+        let mut count = 1_u32;
+        let mut file = loop {
+            match File::create_new(&free) {
+                Ok(file) => break file,
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                    count += 1;
+                    free = numbered(path, count);
+                }
+                Err(e) => return Err(not_written(&free, &e)),
+            }
+        };
+        if let Err(e) = file.write_all(&bytes) {
+            // It is this call's own file, and half a picture is of no use.
+            let _ = fs::remove_file(&free);
+            return Err(not_written(&free, &e));
         }
-        std::fs::write(path, bytes).map_err(|e| format!("failed to write {}: {e}", path.display()))
+        Ok(free)
     }
 
     /// Encodes as a lossless PNG `data:` URI, for a clipboard.
@@ -427,6 +457,29 @@ fn is_opaque(pixels: &[u8]) -> bool {
     // Without stopping early, so that the compiler can check many at a time.
     let least = |least: u8, p: &[u8; 4]| least.min(p[3]);
     pixels.as_chunks::<4>().0.iter().fold(255, least) == 255
+}
+
+fn create_parent(path: &Path) -> Result<(), String> {
+    match path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        Some(dir) => fs::create_dir_all(dir)
+            .map_err(|e| format!("failed to create directory {}: {e}", dir.display())),
+        None => Ok(()),
+    }
+}
+
+fn not_written(path: &Path, error: &std::io::Error) -> String {
+    format!("failed to write {}: {error}", path.display())
+}
+
+/// `path` with `_count` after the name of its file.
+fn numbered(path: &Path, count: u32) -> PathBuf {
+    let mut name = path.file_stem().unwrap_or_default().to_owned();
+    name.push(format!("_{count}"));
+    if let Some(extension) = path.extension() {
+        name.push(".");
+        name.push(extension);
+    }
+    path.with_file_name(name)
 }
 
 #[cfg(test)]
@@ -631,6 +684,16 @@ mod tests {
         assert_eq!(pixel(&out, 1, 1), [7, 8, 9, 255]);
         assert_eq!(pixel(&out, 2, 2), pixel(&cut, 2, 2));
         assert_eq!(cut.overlaid(&patch, 10, 0), cut);
+    }
+
+    #[test]
+    fn a_taken_name_gets_a_number() {
+        let path = Path::new("/a/Pixpaste_2026-12-25_15-36-40.png");
+        assert_eq!(
+            numbered(path, 2),
+            Path::new("/a/Pixpaste_2026-12-25_15-36-40_2.png")
+        );
+        assert_eq!(numbered(Path::new("shot"), 3), Path::new("shot_3"));
     }
 
     #[test]
