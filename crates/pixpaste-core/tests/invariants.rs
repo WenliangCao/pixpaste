@@ -1,10 +1,12 @@
 //! Counterexample regressions & property tests for `pixpaste-core` invariants.
 
+use std::sync::Arc;
+
 use pixpaste_core::color::{RgbColor, sample_pixel};
 use pixpaste_core::config::{AppConfig, ImageFormat};
 use pixpaste_core::detect::{
     CandidateSource, DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat,
-    WindowCandidate, window_framed_by,
+    VisualEdgeIndex, WindowCandidate, window_framed_by,
 };
 use pixpaste_core::geometry::{
     DisplayInfo, PixelRect, Point2f, Rect2f, Size2f, place_magnifier, place_size_badge,
@@ -684,4 +686,63 @@ fn a_window_is_framed_by_its_suggestion_wherever_it_lies() {
     let over = [window(9, Rect2f::new(-440.0, 130.0, 200.0, 100.0))];
     let part = Rect2f::new(0.0, 30.0, 160.0, 100.0);
     assert_eq!(window_framed_by(&over, &d, part), None);
+}
+
+#[test]
+fn counterexample_a_region_flush_with_its_window_takes_no_pixels_from_outside() {
+    let d = display(400.0, 300.0, 800, 600, 2.0);
+    // The window is 500 x 400 px at (100, 100); a black box touches one of its sides, and
+    // beyond that side a gray line gives the stronger edge.
+    let bounds = Rect2f::new(50.0, 50.0, 250.0, 200.0);
+    let boxes = [
+        (
+            "left",
+            PixelRect::new(100, 200, 300, 200),
+            PixelRect::new(98, 100, 2, 400),
+        ),
+        (
+            "right",
+            PixelRect::new(300, 200, 300, 200),
+            PixelRect::new(600, 100, 2, 400),
+        ),
+        (
+            "top",
+            PixelRect::new(200, 100, 200, 200),
+            PixelRect::new(100, 98, 500, 2),
+        ),
+        (
+            "bottom",
+            PixelRect::new(200, 300, 200, 200),
+            PixelRect::new(100, 500, 500, 2),
+        ),
+    ];
+    let within = |r: PixelRect, x, y| {
+        (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y)
+    };
+    for (side, inner, line) in boxes {
+        let mut pixels = Vec::with_capacity(800 * 600 * 4);
+        for (y, x) in (0..600).flat_map(|y| (0..800).map(move |x| (y, x))) {
+            let shade = match () {
+                () if within(inner, x, y) => 0,
+                () if within(line, x, y) => 30,
+                () => 255,
+            };
+            pixels.extend_from_slice(&[shade, shade, shade, 255]);
+        }
+        let image = RgbaImage::new(800, 600, pixels).unwrap();
+        let index = Arc::new(VisualEdgeIndex::build(&image.as_buffer(), d.scale_factor));
+        let detector = DisplayDetector::new(d.clone(), &[window(7, bounds)], Some(index));
+        let middle = Point2f::new(
+            f64::from(inner.x + inner.width / 2) / 2.0,
+            f64::from(inner.y + inner.height / 2) / 2.0,
+        );
+        let found = detector.query(
+            middle,
+            &[],
+            Some(&image.as_buffer()),
+            DetectionConfig::default(),
+        );
+        assert_eq!(found[0].source, CandidateSource::VisualRegion);
+        assert_eq!(d.local_rect_to_pixels(found[0].rect), inner, "{side}");
+    }
 }

@@ -8,6 +8,7 @@
 //!    directly from captured pixels in ~1-2 ms with zero OS permissions required, snapped to exact
 //!    full-resolution 1px edges.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::geometry::{DisplayInfo, Point2f, Rect2f};
@@ -488,19 +489,26 @@ impl VisualEdgeIndex {
                 continue;
             }
 
+            // A cell of the grid may begin outside the ROI, whose edges need not be on it.
+            let x_in_roi = |x: u32| x.max(roi_px.0).min(roi_px.2);
+            let y_in_roi = |y: u32| y.max(roi_px.1).min(roi_px.3);
             let (mut x0, mut y0, mut x1, mut y1) = (
-                (l * s) as u32,
-                (t * s) as u32,
-                (r * s) as u32,
-                (b * s) as u32,
+                x_in_roi((l * s) as u32),
+                y_in_roi((t * s) as u32),
+                x_in_roi((r * s) as u32),
+                y_in_roi((b * s) as u32),
             );
 
-            // Snap each edge to exact 1px peak gradient in full-resolution physical pixels!
+            // Snap each edge to exact 1px peak gradient in full-resolution physical pixels,
+            // but not to one beyond the ROI: that is the window's shadow or another window.
             if let Some(buf) = full_buf {
-                x0 = refine_vertical_edge(buf, x0, y0, y1, s as u32);
-                x1 = refine_vertical_edge(buf, x1, y0, y1, s as u32);
-                y0 = refine_horizontal_edge(buf, y0, x0, x1, s as u32);
-                y1 = refine_horizontal_edge(buf, y1, x0, x1, s as u32);
+                let radius = s as u32;
+                let xs = |x: u32| x_in_roi(x.saturating_sub(radius))..=x_in_roi(x + radius);
+                let ys = |y: u32| y_in_roi(y.saturating_sub(radius))..=y_in_roi(y + radius);
+                x0 = refine_vertical_edge(buf, x0, y0, y1, xs(x0));
+                x1 = refine_vertical_edge(buf, x1, y0, y1, xs(x1));
+                y0 = refine_horizontal_edge(buf, y0, x0, x1, ys(y0));
+                y1 = refine_horizontal_edge(buf, y1, x0, x1, ys(y1));
             }
 
             if x1 > x0 + 4 && y1 > y0 + 4 {
@@ -620,8 +628,14 @@ fn band_density(edges: &BitLines, lines: usize, line: usize, from: usize, to: us
     (sum as f32 / (to - from) as f32).min(1.0)
 }
 
-/// Refine a vertical border x-coordinate within `±radius` physical pixels to the peak gradient column.
-fn refine_vertical_edge(buf: &PixelBufferRef<'_>, x: u32, y0: u32, y1: u32, radius: u32) -> u32 {
+/// Refine a vertical border x-coordinate to the peak gradient column of those `within`.
+fn refine_vertical_edge(
+    buf: &PixelBufferRef<'_>,
+    x: u32,
+    y0: u32,
+    y1: u32,
+    within: RangeInclusive<u32>,
+) -> u32 {
     if buf.width < 3 || y1 <= y0 {
         return x;
     }
@@ -630,8 +644,8 @@ fn refine_vertical_edge(buf: &PixelBufferRef<'_>, x: u32, y0: u32, y1: u32, radi
         PixelFormat::Rgba8 => (0, 1, 2),
         PixelFormat::Argb8 => (1, 2, 3),
     };
-    let start_x = x.saturating_sub(radius).max(1);
-    let end_x = (x + radius).min(buf.width - 1);
+    let start_x = (*within.start()).max(1);
+    let end_x = (*within.end()).min(buf.width - 1);
     let step_y = ((y1 - y0) / 16).max(1);
 
     let mut best_x = x;
@@ -660,8 +674,14 @@ fn refine_vertical_edge(buf: &PixelBufferRef<'_>, x: u32, y0: u32, y1: u32, radi
     best_x
 }
 
-/// Refine a horizontal border y-coordinate within `±radius` physical pixels to the peak gradient row.
-fn refine_horizontal_edge(buf: &PixelBufferRef<'_>, y: u32, x0: u32, x1: u32, radius: u32) -> u32 {
+/// Refine a horizontal border y-coordinate to the peak gradient row of those `within`.
+fn refine_horizontal_edge(
+    buf: &PixelBufferRef<'_>,
+    y: u32,
+    x0: u32,
+    x1: u32,
+    within: RangeInclusive<u32>,
+) -> u32 {
     if buf.height < 3 || x1 <= x0 {
         return y;
     }
@@ -670,8 +690,8 @@ fn refine_horizontal_edge(buf: &PixelBufferRef<'_>, y: u32, x0: u32, x1: u32, ra
         PixelFormat::Rgba8 => (0, 1, 2),
         PixelFormat::Argb8 => (1, 2, 3),
     };
-    let start_y = y.saturating_sub(radius).max(1);
-    let end_y = (y + radius).min(buf.height - 1);
+    let start_y = (*within.start()).max(1);
+    let end_y = (*within.end()).min(buf.height - 1);
     let step_x = ((x1 - x0) / 16).max(1);
 
     let mut best_y = y;
