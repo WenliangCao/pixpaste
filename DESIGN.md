@@ -13,15 +13,19 @@ All presentation code consumes semantic tokens via `nsh_base::theme()` and `crat
 
 | Role | Light | Dark | Usage |
 | --- | --- | --- | --- |
-| `background` | `#F5F5F7` | `#1C1C1E` | Settings window canvas |
-| `card` | `#FFFFFF` | `#262629` | Grouped preference cards & elevated containers |
+| `canvas` | `#FFFFFF` | `#282828` | Settings page, permission prompt |
+| `sidebar` | `#F5F5F7` | `#242426` | Settings sidebar where there is no system material |
+| `surface` | `#F9F9F9` | `#313131` | Grouped cards; they have no border |
+| `separator` | `#EFEFEF` | `#3E3E3E` | Hairlines between rows and under the page title |
 | `popover` | `#FFFFFF` (0.88α over glass) | `#2A2A2E` (0.84α over glass) | Floating capture action toolbar, selects, tooltips |
 | `foreground` | `#1D1D1F` | `#F5F5F7` | Primary labels & headings |
-| `muted_foreground` | `#6E6E73` | `#98989D` | Section headings, paths, version |
-| `primary` | `#007AFF` | `#0A84FF` | Primary actions (Copy), active tab indicator, selection accent |
+| `muted_foreground` | `#6E6E73` | `#98989D` | Paths, version, the line under a setting |
+| `primary` | system accent, else `#007AFF` | system accent, else `#0A84FF` | Primary actions (Copy), switches, the chosen page in the sidebar, focus |
 | `primary_foreground` | `#FFFFFF` | `#FFFFFF` | Label/icon on primary fill |
-| `secondary` | `#E8E8ED` | `#34343A` | Secondary button fill, kbd pill background |
-| `border` | `#D8D8DF` | `#3A3A40` | 1pt card & control hairlines |
+| `secondary` | `#E9E9E9` | `#464646` | Secondary button, shortcut field, keycap |
+| `border` | `#D8D8DF` | `#4A4A4E` | Edge of popups and the capture toolbar |
+| `icon_tile`, `icon_tile_foreground` | `#8E8E93`, `#FFFFFF` | `#636366`, `#FFFFFF` | Icon tiles in the sidebar |
+| `selection_inactive` | `#DCDCDC` | `#4A4A4A` | The chosen page while the window is in the background |
 | `destructive` | `#D70015` | `#FF453A` | Destructive / cancel emphasis |
 | `success` | `#1E8E3E` | `#30D158` | Granted permission pill |
 | `warning` | `#B26A00` | `#FFD60A` | Missing optional permission (Accessibility) |
@@ -43,16 +47,17 @@ The capture overlay and pins lie over arbitrary pictures, so their tokens are th
 
   | Token | Size | Usage |
   | --- | --- | --- |
-  | `SMALL` | `12pt` | Toolbar, tab and compact button labels (Medium), size badge and magnifier, status badges, keycaps and shortcut hints (monospace), the value or prerequisite under a setting (`muted_foreground`) |
-  | `BODY` | `13pt` | Setting names (Medium), section headings (SemiBold), select and shortcut values, standard buttons |
-  | `TITLE` | `15pt` | The headline of a dialog (SemiBold) |
+  | `SMALL` | `12pt` | Toolbar labels (Medium), size badge and magnifier, status badges, keycaps and shortcut hints (monospace), the value or prerequisite under a setting (`muted_foreground`) |
+  | `BODY` | `13pt` | Setting names, sidebar, select and shortcut values, buttons (Regular), section headings (SemiBold) |
+  | `TITLE` | `15pt` | The title of a settings page, the headline of a dialog (SemiBold) |
 
   - Settings have a name and a control, never a description
-- **Spacing**: 4pt base grid (`4 / 8 / 12 / 16 / 20 / 24pt`). Desktop preference rows: `12pt` horizontal padding, `10pt` vertical padding, `32pt` compact control height.
+- **Spacing**: 4pt base grid (`4 / 8 / 12 / 16 / 20 / 24pt`). The settings window has the measures of a grouped SwiftUI `Form` on macOS 27, taken from one drawn by the system: title bar `52pt`, page inset `20pt`, rows `36pt` with a `10pt` inset, `10pt` between cards, sidebar `180pt` with `32pt` rows, buttons `24pt`, switches `36 × 16pt`.
 - **Radii**:
-  - Window cards / panels: `10pt` continuous
+  - Settings cards: `12pt`
+  - Popups and the magnifier: `10pt`, `6pt` for the items inside by the `4pt` inset
   - Floating capture toolbar: `11pt` continuous
-  - Controls (buttons, selects, inputs): `7pt` continuous
+  - Controls (buttons, selects, inputs, sidebar rows): `6pt`
   - Pills / badges / switches: full pill (`999pt`)
 
 ## 4. Icons
@@ -70,10 +75,10 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 - `button`: `Button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Sm`, `Md`) and `IconButton` wrapping `nsh_base::button()`; the toolbar's `toolbar_button`, and `toolbar_toggle` for a tool that is on or off, wrapping `nsh_base::toggle()`.
 - `switch`: Styled `Switch` wrapping `nsh_base::switch()` with fully styled track & thumb parts.
 - `select`: Styled `Select` wrapping `nsh_base::select()` with styled trigger and popup, a wash on the highlighted item and a check on the chosen one.
-- `tabs`: `tab_bar`, a segmented control wrapping `nsh_base::tabs()`.
+- `sidebar`: `sidebar`, the pages of a window as a column wrapping `nsh_base::tabs()`, on the system's sidebar material; `page_header`, the page's title in the window's title bar, wrapping `nsh_base::title_bar()`.
 - `shortcut`: `shortcut_field` records a global shortcut from the keys pressed; `shortcut_label` writes one as the system does.
 - `badge`: `StatusBadge` (`Success`, `Warning`, `Neutral`, `Accent`) and `Kbd` shortcut keycap.
-- `surface`: `Card`, `SectionHeader`, `SettingRow` (optionally with a line for a value or prerequisite), `Separator`, `FloatingToolbarSurface`.
+- `surface`: `Card`, `SectionHeader`, `SettingRow` (optionally with a line for a value or prerequisite), `Separator`, `ErrorText`, `FloatingToolbarSurface`.
 - `keys`: Physical key codes and focusing a view together with its window.
 
 ## 6. Motion Tokens
@@ -104,8 +109,11 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 
 | State Change | Tool & Tokens | Reduced Motion |
 | --- | --- | --- |
-| Tab hover & press | Transition `INSTANT` (120ms) wash and press scale `0.98` | Instant fill |
-| Active tab indicator / selected tab background | One highlight slides to the chosen tab (`nsh_base`'s own spring); its icon & label change color, transition `INSTANT` (120ms) | The highlight jumps |
+| Sidebar row hover & press | Transition `INSTANT` (120ms): a wash, deeper while pressed; rows do not scale. The chosen row shows neither | Instant fill |
+| Another page is chosen | One highlight slides to its row (`nsh_base`'s own spring); the label changes color, transition `INSTANT` (120ms) | The highlight jumps |
+| The page changes | **No animation (deliberate)** — sibling pages change at once, and each opens at its top | N/A |
+| The window goes to the background or comes back | The highlight turns gray or back to the accent, transition `INSTANT` (120ms) | Instant color change |
+| An error appears | It comes in with `Motion::rise()` (`BASE` 220ms) above the page's first card and goes at once | Instant show/hide |
 | Switch toggle (smart detection, pin options, launch at login) | `nsh_base::switch()` track color + thumb translate (`FAST` 160ms) | Instant position |
 | Shortcut recording starts and ends | Border & text color transition (`INSTANT` 120ms); the keys held show at once | Instant color change |
 | Select popup open/close (save format, save behavior) | `nsh_base::select()` popup fades in and rises 4pt (`BASE` 220ms), fades out (`INSTANT` 120ms) | Instant show/hide |
