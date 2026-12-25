@@ -91,7 +91,7 @@ pub fn App() -> impl IntoElement {
                 }),
             );
         }
-        items.push(MenuItem::new("偏好设置…").on_select(move || {
+        items.push(MenuItem::new("设置…").on_select(move || {
             store.open_settings();
         }));
         items.push(MenuItem::separator());
@@ -147,7 +147,7 @@ pub fn App() -> impl IntoElement {
     app_window()
         .id("settings")
         .kind(WindowKind::Normal)
-        .title("Pixpaste 偏好设置")
+        .title("Pixpaste 设置")
         .default_size(screens::settings::window_size())
         .default_position(WindowPosition::Center)
         .attributes(settings_attrs)
@@ -164,7 +164,7 @@ pub fn SettingsPreview() -> impl IntoElement {
     app_window()
         .id("settings-preview")
         .kind(WindowKind::Normal)
-        .title("Pixpaste 偏好设置")
+        .title("Pixpaste 设置")
         .default_size(screens::settings::window_size())
         .default_position(WindowPosition::Center)
         .attributes(screens::settings::window_attributes())

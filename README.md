@@ -13,15 +13,15 @@ Needs macOS 14 or later and a Mac with Apple silicon.
 1. Download `Pixpaste-<version>.dmg` from the [latest release](https://github.com/WenliangCao/pixpaste/releases/latest), open it and drag Pixpaste to Applications.
 2. Grant Screen Recording when you take the first screenshot, then open Pixpaste again. Accessibility is optional: with it, single controls are detected too.
 
-Pixpaste looks for new versions once a day. Update in `偏好设置 → 通用`; only what changed is downloaded.
+Pixpaste looks for new versions once a day. Update in `设置 → 通用`; only what changed is downloaded.
 
-Pixpaste has no Dock icon and no window at launch. Open the app again to show its preferences.
+Pixpaste has no Dock icon and no window at launch. Open the app again to show its settings.
 
 ## Features
 
 **Capture**
 
-- Press `F1` in any app, and every display freezes. The app in front keeps the focus. The shortcut can be changed in the preferences.
+- Press `F1` in any app, and every display freezes. The app in front keeps the focus. The shortcut can be changed in the settings.
 - The window, control or area under the pointer is suggested; a click selects it. `Tab`, `Shift+Tab` or the scroll wheel go to a larger or smaller one. Without Accessibility, windows and areas of the picture are still detected.
 - Drag to select freely (`Shift` for a square), then move the selection or resize it with its 8 handles or the keyboard.
 - The magnifier shows the pixels, the position and the color under the pointer. `C` copies the color.

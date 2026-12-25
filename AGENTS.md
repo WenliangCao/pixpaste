@@ -41,7 +41,7 @@ open "$PWD/.nsh/out/Pixpaste.app"
 pgrep -fl 'Pixpaste.app/Contents/MacOS/Pixpaste'
 ```
 
-- Pixpaste 是菜单栏应用，启动后没有窗口，也没有 Dock 图标。再执行一次 `open` 会打开偏好设置窗口。
+- Pixpaste 是菜单栏应用，启动后没有窗口，也没有 Dock 图标。再执行一次 `open` 会打开设置窗口。
 - 截屏需要「屏幕录制」权限，由用户自己在系统设置里授予。授权后要重新打开 APP 才生效。
 - 打包必须用 `Developer ID Application` 证书签名，与正式版相同。系统按证书认应用：换成 `Apple Development` 或临时签名（`--sign -`），已给正式版的授权就对不上，会重新要权限，而系统设置里的开关仍显示为打开。
 - 默认快捷键是 `F1`，与 Snipaste 相同，两个应用同时运行时可能冲突。
