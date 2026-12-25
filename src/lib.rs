@@ -10,7 +10,7 @@ pub mod update;
 
 use nsh_core::JsonValue;
 use nsh_core::access::Capabilities;
-use nsh_core::desktop::{QuitMode, WindowAttributes, WindowKind, WindowPosition};
+use nsh_core::desktop::{QuitMode, WindowKind, WindowPosition};
 use nsh_core::element::desktop::{
     MenuItem, on_app_quit, on_reopen, quit, set_quit_mode, set_tray, tray,
     unregister_all_global_shortcuts, window as app_window,
@@ -112,32 +112,6 @@ pub fn App() -> impl IntoElement {
     on_app_quit(move || async move {
         unregister_all_global_shortcuts();
         store.cancel_capture();
-    });
-
-    // Open the Permission guidance dialog imperatively when needed.
-    effect(move || {
-        if store.permission_prompt_open.get() {
-            let mut perm_attrs = WindowAttributes::default();
-            perm_attrs.resizable = Some(false);
-            perm_attrs.maximizable = Some(false);
-            perm_attrs.minimizable = Some(false);
-            perm_attrs.close_on_escape = Some(true);
-            let _ = nsh_core::element::desktop::open_window(
-                app_window()
-                    .id("permission-prompt")
-                    .kind(WindowKind::Dialog)
-                    .title("屏幕录制权限")
-                    .default_size(size(px(460.0), px(150.0)))
-                    .default_position(WindowPosition::Center)
-                    .attributes(perm_attrs)
-                    .on_open_change(move |e| {
-                        if !e.open {
-                            store.permission_prompt_open.set(false);
-                        }
-                    })
-                    .content(move || screens::permission_prompt::permission_prompt_view(store)),
-            );
-        }
     });
 
     // Every window opens on demand: none while idle.

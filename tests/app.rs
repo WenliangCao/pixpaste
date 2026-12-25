@@ -370,6 +370,27 @@ fn the_settings_take_the_focus_each_time_they_are_opened() {
     }
 }
 
+#[component]
+fn PermissionPrompt() -> impl IntoElement {
+    AppStore::new().open_permission_prompt();
+    view()
+}
+
+#[test]
+fn the_permission_prompt_closes() {
+    let mut app = start_desktop::<PermissionPrompt>();
+    app.wait_for("打开系统设置").unwrap();
+    assert!(
+        app.window_state("permission-prompt")
+            .unwrap()
+            .unwrap()
+            .focused
+    );
+    app.press("关闭").unwrap();
+    app.wait_for_gone("打开系统设置", Duration::from_secs(2))
+        .unwrap();
+}
+
 #[test]
 fn a_shortcut_is_recorded_from_the_keys_pressed() {
     let mut app = start_desktop::<nsh_app_pixpaste::SettingsPreview>();

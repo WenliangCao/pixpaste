@@ -1,7 +1,7 @@
 //! Screen Recording permission guidance window shown only if capture is invoked
 //! before macOS Screen Recording permission has been granted.
 
-use nsh_core::element::desktop::quit;
+use nsh_core::element::desktop::{current_window, quit};
 use nsh_core::prelude::*;
 
 use crate::platform;
@@ -11,6 +11,8 @@ use crate::ui::{
 };
 
 pub fn permission_prompt_view(store: AppStore) -> impl IntoElement {
+    let window = current_window();
+    let recheck_window = window.clone();
     view()
         .flex_1()
         .p(px(20.0))
@@ -61,7 +63,7 @@ pub fn permission_prompt_view(store: AppStore) -> impl IntoElement {
                     move || {
                         store.refresh_permissions();
                         if store.permissions.with_untracked(|p| p.screen_recording) {
-                            store.permission_prompt_open.set(false);
+                            recheck_window.close();
                             store.start_capture();
                             return;
                         }
@@ -81,7 +83,7 @@ pub fn permission_prompt_view(store: AppStore) -> impl IntoElement {
                             ButtonVariant::Ghost,
                             ButtonSize::Md,
                             None,
-                            move || store.permission_prompt_open.set(false),
+                            move || window.close(),
                         ))
                         .child(action_button(
                             "打开系统设置",

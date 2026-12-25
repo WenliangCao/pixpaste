@@ -78,7 +78,6 @@ pub struct AppStore {
     /// As last asked; none before `refresh_permissions`, which takes some milliseconds.
     pub permissions: Signal<PermissionStatus>,
     pub shortcut_status: Signal<ShortcutStatus>,
-    pub permission_prompt_open: Signal<bool>,
     pub launch_at_login_enabled: Signal<bool>,
     /// What went wrong last, until the next capture or change of a setting.
     pub last_error: Signal<Option<SharedString>>,
@@ -99,7 +98,6 @@ impl AppStore {
             config: signal(initial_config),
             permissions: signal(PermissionStatus::default()),
             shortcut_status: signal(ShortcutStatus::Pending),
-            permission_prompt_open: signal(false),
             launch_at_login_enabled: signal(false),
             last_error: signal(None),
             pin_count: signal(0),
@@ -260,6 +258,28 @@ impl AppStore {
         }
     }
 
+    /// Say which permission a capture needs, in a window of its own.
+    pub fn open_permission_prompt(self) {
+        let mut attrs = WindowAttributes::default();
+        attrs.resizable = Some(false);
+        attrs.maximizable = Some(false);
+        attrs.minimizable = Some(false);
+        attrs.close_on_escape = Some(true);
+        let window = open_window(
+            app_window()
+                .id("permission-prompt")
+                .kind(WindowKind::Dialog)
+                .title("屏幕录制权限")
+                .default_size(size(px(460.0), px(150.0)))
+                .default_position(WindowPosition::Center)
+                .attributes(attrs)
+                .content(move || screens::permission_prompt::permission_prompt_view(self)),
+        );
+        if let Some(window) = window {
+            window.focus();
+        }
+    }
+
     /// Begin a new multi-display frozen screenshot capture session.
     pub fn start_capture(self) {
         // If already capturing, ignore duplicate triggers.
@@ -271,7 +291,7 @@ impl AppStore {
         // Asking the system takes 20 ms every time. A permission it gave stays until the user
         // takes it back, which makes the capture fail.
         if !self.may_capture() && !self.may_capture_now() {
-            self.permission_prompt_open.set(true);
+            self.open_permission_prompt();
             return;
         }
 
@@ -285,7 +305,7 @@ impl AppStore {
                 if self.may_capture_now() {
                     self.report_error(format!("截图失败: {err}"));
                 } else {
-                    self.permission_prompt_open.set(true);
+                    self.open_permission_prompt();
                 }
             }
         }
