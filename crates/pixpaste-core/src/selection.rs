@@ -181,46 +181,36 @@ impl SelectionState {
     }
 
     /// Hit-test the 8 resize handles around `rect` at point `p`.
+    ///
+    /// They reach `HANDLE_HIT_RADIUS` outwards, and inwards at most a third of the side, so
+    /// that a small selection keeps the middles of its edges and an inside to move it by.
     pub fn hit_test_handle(rect: Rect2f, p: Point2f) -> Option<ResizeHandle> {
-        let r = HANDLE_HIT_RADIUS;
-        let l = rect.left();
-        let t = rect.top();
-        let ri = rect.right();
-        let b = rect.bottom();
+        /// Whether `at` is by the start of a side, by its end, and anywhere along it.
+        fn along(at: f64, start: f64, end: f64) -> (bool, bool, bool) {
+            let outwards = HANDLE_HIT_RADIUS;
+            let inwards = outwards.min((end - start) / 3.0);
+            (
+                (start - outwards..=start + inwards).contains(&at),
+                (end - inwards..=end + outwards).contains(&at),
+                (start - outwards..=end + outwards).contains(&at),
+            )
+        }
+        let (left, right, in_x) = along(p.x, rect.left(), rect.right());
+        let (top, bottom, in_y) = along(p.y, rect.top(), rect.bottom());
 
-        // Corners have priority over edges.
-        if (p.x - l).abs() <= r && (p.y - t).abs() <= r {
-            return Some(ResizeHandle::TopLeft);
+        // Corners have priority over edges, which are grabbed along the full side (much
+        // easier than only at their middles).
+        match (left, right, top, bottom) {
+            (true, _, true, _) => Some(ResizeHandle::TopLeft),
+            (_, true, true, _) => Some(ResizeHandle::TopRight),
+            (true, _, _, true) => Some(ResizeHandle::BottomLeft),
+            (_, true, _, true) => Some(ResizeHandle::BottomRight),
+            (_, _, true, _) if in_x => Some(ResizeHandle::Top),
+            (_, _, _, true) if in_x => Some(ResizeHandle::Bottom),
+            (true, ..) if in_y => Some(ResizeHandle::Left),
+            (_, true, ..) if in_y => Some(ResizeHandle::Right),
+            _ => None,
         }
-        if (p.x - ri).abs() <= r && (p.y - t).abs() <= r {
-            return Some(ResizeHandle::TopRight);
-        }
-        if (p.x - l).abs() <= r && (p.y - b).abs() <= r {
-            return Some(ResizeHandle::BottomLeft);
-        }
-        if (p.x - ri).abs() <= r && (p.y - b).abs() <= r {
-            return Some(ResizeHandle::BottomRight);
-        }
-
-        // Edges along the full side (much easier to grab than tiny midpoint-only squares).
-        if p.x >= l - r && p.x <= ri + r {
-            if (p.y - t).abs() <= r {
-                return Some(ResizeHandle::Top);
-            }
-            if (p.y - b).abs() <= r {
-                return Some(ResizeHandle::Bottom);
-            }
-        }
-        if p.y >= t - r && p.y <= b + r {
-            if (p.x - l).abs() <= r {
-                return Some(ResizeHandle::Left);
-            }
-            if (p.x - ri).abs() <= r {
-                return Some(ResizeHandle::Right);
-            }
-        }
-
-        None
     }
 
     /// Handle pointer press (`click_count == 2` for double-click).
@@ -591,6 +581,41 @@ mod tests {
         st.on_mouse_down(Point2f::new(310.0, 255.0), 1);
         st.on_mouse_up(Point2f::new(330.0, 265.0), false);
         assert_eq!(st.selection, Some(Rect2f::new(110.0, 105.0, 220.0, 160.0)));
+    }
+
+    #[test]
+    fn every_handle_shown_is_the_one_grabbed() {
+        use ResizeHandle::*;
+        // From the smallest selection that shows handles on.
+        for (width, height) in [(12.0, 12.0), (100.0, 14.0), (14.0, 100.0), (300.0, 200.0)] {
+            let rect = Rect2f::new(50.0, 60.0, width, height);
+            for (x, y, handle) in [
+                (0.0, 0.0, TopLeft),
+                (0.5, 0.0, Top),
+                (1.0, 0.0, TopRight),
+                (1.0, 0.5, Right),
+                (1.0, 1.0, BottomRight),
+                (0.5, 1.0, Bottom),
+                (0.0, 1.0, BottomLeft),
+                (0.0, 0.5, Left),
+            ] {
+                let dot = Point2f::new(50.0 + x * width, 60.0 + y * height);
+                assert_eq!(
+                    SelectionState::hit_test_handle(rect, dot),
+                    Some(handle),
+                    "{width} x {height}"
+                );
+            }
+            // Between them the selection is moved.
+            assert_eq!(SelectionState::hit_test_handle(rect, rect.center()), None);
+        }
+        // They are grabbed from the outside as far as ever.
+        let rect = Rect2f::new(50.0, 60.0, 100.0, 14.0);
+        let outside = Point2f::new(43.0, 53.0);
+        assert_eq!(
+            SelectionState::hit_test_handle(rect, outside),
+            Some(TopLeft)
+        );
     }
 
     #[test]
