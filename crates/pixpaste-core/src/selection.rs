@@ -464,11 +464,13 @@ impl SelectionState {
     }
 
     /// Snap edges to physical pixel grid while staying strictly within `display_bounds`.
+    /// At least one pixel stays: an empty rect at the right or bottom edge takes the last.
     #[inline]
     fn snap_inside_bounds(&self, rect: Rect2f) -> Rect2f {
-        rect.snap_to_pixel_grid(self.scale_factor)
+        let snapped = rect.snap_to_pixel_grid(self.scale_factor);
+        snapped
             .intersect(self.display_bounds)
-            .unwrap_or_else(|| rect.clamp_inside(self.display_bounds))
+            .unwrap_or_else(|| snapped.clamp_inside(self.display_bounds))
     }
 
     #[inline]

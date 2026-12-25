@@ -317,7 +317,7 @@ proptest! {
             prop_assert!(st.cursor.x >= bounds.left() && st.cursor.x <= bounds.right());
             prop_assert!(st.cursor.y >= bounds.top() && st.cursor.y <= bounds.bottom());
             if let Some(sel) = st.selection {
-                prop_assert!(sel.width >= 0.0 && sel.height >= 0.0);
+                prop_assert!(!sel.is_empty(), "nothing is selected: {sel:?}");
                 prop_assert!(sel.left() >= bounds.left() - 1e-9);
                 prop_assert!(sel.top() >= bounds.top() - 1e-9);
                 prop_assert!(sel.right() <= bounds.right() + 1e-9);
@@ -744,5 +744,24 @@ fn counterexample_a_region_flush_with_its_window_takes_no_pixels_from_outside() 
         );
         assert_eq!(found[0].source, CandidateSource::VisualRegion);
         assert_eq!(d.local_rect_to_pixels(found[0].rect), inner, "{side}");
+    }
+}
+
+#[test]
+fn counterexample_a_selection_resized_to_nothing_at_an_edge_keeps_a_pixel() {
+    let d = display(400.0, 300.0, 800, 600, 2.0);
+    for (corner, to) in [
+        // The top left corner, to the right edge and to the bottom one.
+        (Point2f::new(200.0, 150.0), Point2f::new(415.0, 150.0)),
+        (Point2f::new(200.0, 150.0), Point2f::new(200.0, 315.0)),
+    ] {
+        let mut st = SelectionState::new(d.local_bounds(), d.scale_factor, corner);
+        st.selection = Some(Rect2f::new(200.0, 150.0, 200.0, 150.0));
+        st.mode = SelectionMode::Selected;
+        st.on_mouse_down(corner, 1);
+        st.on_mouse_move(to, false);
+        st.on_mouse_up(to);
+        let pixels = d.local_rect_to_pixels(st.selection.unwrap());
+        assert!(!pixels.is_empty(), "{:?} has no pixels", st.selection);
     }
 }
