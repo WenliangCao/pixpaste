@@ -78,7 +78,6 @@ pub struct AppStore {
     /// As last asked; none before `refresh_permissions`, which takes some milliseconds.
     pub permissions: Signal<PermissionStatus>,
     pub shortcut_status: Signal<ShortcutStatus>,
-    pub settings_open: Signal<bool>,
     pub permission_prompt_open: Signal<bool>,
     pub launch_at_login_enabled: Signal<bool>,
     /// What went wrong last, until the next capture or change of a setting.
@@ -100,7 +99,6 @@ impl AppStore {
             config: signal(initial_config),
             permissions: signal(PermissionStatus::default()),
             shortcut_status: signal(ShortcutStatus::Pending),
-            settings_open: signal(false),
             permission_prompt_open: signal(false),
             launch_at_login_enabled: signal(false),
             last_error: signal(None),
@@ -240,10 +238,26 @@ impl AppStore {
         });
     }
 
-    /// Open the Settings / Preferences window (created on demand, destroyed on close).
+    /// Open the settings window, or bring the open one to the front. It is created on demand
+    /// and destroyed on close.
     pub fn open_settings(self) {
         self.refresh_permissions();
-        self.settings_open.set(true);
+        let mut attrs = screens::settings::window_attributes();
+        attrs.close_on_escape = Some(true);
+        let window = open_window(
+            app_window()
+                .id("settings")
+                .kind(WindowKind::Normal)
+                .title("Pixpaste 设置")
+                .default_size(screens::settings::window_size())
+                .default_position(WindowPosition::Center)
+                .attributes(attrs)
+                .content(move || screens::settings::settings_view(self)),
+        );
+        // A window only shown from the menu bar leaves the keyboard with the app in front.
+        if let Some(window) = window {
+            window.focus();
+        }
     }
 
     /// Begin a new multi-display frozen screenshot capture session.

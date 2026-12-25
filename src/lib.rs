@@ -114,9 +114,6 @@ pub fn App() -> impl IntoElement {
         store.cancel_capture();
     });
 
-    let mut settings_attrs = screens::settings::window_attributes();
-    settings_attrs.close_on_escape = Some(true);
-
     // Open the Permission guidance dialog imperatively when needed.
     effect(move || {
         if store.permission_prompt_open.get() {
@@ -143,17 +140,8 @@ pub fn App() -> impl IntoElement {
         }
     });
 
-    // Declare on-demand Preferences window (closed at startup -> zero idle windows!).
-    app_window()
-        .id("settings")
-        .kind(WindowKind::Normal)
-        .title("Pixpaste 设置")
-        .default_size(screens::settings::window_size())
-        .default_position(WindowPosition::Center)
-        .attributes(settings_attrs)
-        .open(store.settings_open)
-        .on_open_change(move |e| store.settings_open.set(e.open))
-        .content(move || screens::settings::settings_view(store))
+    // Every window opens on demand: none while idle.
+    view()
 }
 
 /// Standalone Settings window component for `Headless` UI testing and Light/Dark visual verification.

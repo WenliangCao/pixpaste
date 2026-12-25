@@ -348,6 +348,28 @@ fn the_arrow_keys_move_through_the_pages_of_the_settings() {
         .unwrap();
 }
 
+/// What the menu bar does, on a press.
+#[component]
+fn SettingsOpener() -> impl IntoElement {
+    let store = AppStore::new();
+    nsh_base::button()
+        .on_press(move || store.open_settings())
+        .child(text("设置…"))
+}
+
+#[test]
+fn the_settings_take_the_focus_each_time_they_are_opened() {
+    let mut app = start_desktop::<SettingsOpener>();
+    app.wait_for("设置…").unwrap();
+    // The press gives the focus to the window it is in. The second time, the settings are
+    // open already.
+    for _ in 0..2 {
+        app.press("设置…").unwrap();
+        app.wait_for("登录时启动").unwrap();
+        assert!(app.window_state("settings").unwrap().unwrap().focused);
+    }
+}
+
 #[test]
 fn a_shortcut_is_recorded_from_the_keys_pressed() {
     let mut app = start_desktop::<nsh_app_pixpaste::SettingsPreview>();
