@@ -314,6 +314,10 @@ fn write_tiff(pixels: Pixels<'_>, dpi: f64) -> tiff::TiffResult<Vec<u8>> {
     for strip in &strips {
         offsets.push(u32::try_from(file.write_data(strip.as_slice())?)?);
         lengths.push(u32::try_from(strip.len())?);
+        // What comes next must begin on a word (TIFF 6.0, section 2).
+        if strip.len() % 2 == 1 {
+            file.write_data(0_u8)?;
+        }
     }
     let samples = if pixels.opaque { 3 } else { 4 };
     let density = Rational {
@@ -459,6 +463,53 @@ mod tests {
                 assert!(decoded == rgb);
             } else {
                 assert!(decoded == data);
+            }
+        }
+    }
+
+    /// Where the directory of a TIFF file is, and its entries: tag, type, count and value.
+    fn tiff_directory(file: &[u8]) -> (usize, Vec<[u32; 4]>) {
+        // The file has the byte order of the machine.
+        let short = |at: usize| u16::from_ne_bytes([file[at], file[at + 1]]);
+        let long = |at: usize| u32::from_ne_bytes(file[at..at + 4].try_into().unwrap());
+        let directory = long(4) as usize;
+        let entries = (0..usize::from(short(directory)))
+            .map(|i| directory + 2 + i * 12)
+            .map(|at| {
+                let [tag, kind] = [short(at), short(at + 2)].map(u32::from);
+                [tag, kind, long(at + 4), long(at + 8)]
+            })
+            .collect();
+        (directory, entries)
+    }
+
+    /// TIFF 6.0, section 2: the directory and the values outside of it begin on a word.
+    #[test]
+    fn everything_in_a_tiff_begins_at_an_even_place() {
+        let bytes_of = |kind| match kind {
+            3 => 2,
+            4 => 4,
+            5 => 8,
+            _ => 1,
+        };
+        for opaque in [true, false] {
+            for (width, height) in (20..36).flat_map(|w| (20..36).map(move |h| (w, h))) {
+                let pixels = Pixels {
+                    data: &generated_picture(width, height, opaque, 7),
+                    width,
+                    height,
+                    opaque,
+                };
+                let file = tiff(pixels, 144.0).unwrap();
+                let (directory, entries) = tiff_directory(&file);
+                assert_eq!(directory % 2, 0, "{width}x{height}");
+                for [tag, kind, count, value] in entries {
+                    let elsewhere = count * bytes_of(kind) > 4;
+                    // 273 is the place of the only strip.
+                    if elsewhere || tag == 273 {
+                        assert_eq!(value % 2, 0, "tag {tag} of {width}x{height}");
+                    }
+                }
             }
         }
     }
