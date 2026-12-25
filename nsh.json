@@ -3,6 +3,7 @@
   "id": "io.pixpaste.app",
   "version": "0.2.2",
   "build": 4,
+  "icon": { "macos": "assets/AppIcon.icon" },
   "appearance": "system",
   "singleInstance": true,
   "rust": ".",

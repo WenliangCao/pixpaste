@@ -59,6 +59,8 @@ The capture overlay and pins lie over arbitrary pictures, so their tokens are th
 
 Single-family geometric 16×16 stroke SVG icons (`stroke-width: 1.6`, round caps & joins) stored in `assets/icons/` and rendered exclusively through `crate::ui::icon::icon(...)`. Never raw Unicode symbols or emoji as GUI icons.
 
+The menu bar icon and the app icon are one mark: a sticker with a corner peeling, solid, its fold told by a single curved gap. `assets/icons/tray.svg` is drawn on 18×18 for the menu bar, where macOS picks the color, so the gap is a real opening and never a white shape. `assets/AppIcon.icon` is the same shape as an Icon Composer document: dark ink on a light plate, and the reverse in the dark appearance. macOS draws its plate, glass and every size, so ship no `.icns` of our own.
+
 ## 5. App `ui` Layer (`src/ui/`)
 
 All screens compose from `src/ui/` (which wraps `nsh_base` controls):
