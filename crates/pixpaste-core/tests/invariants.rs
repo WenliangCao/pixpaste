@@ -434,9 +434,13 @@ proptest! {
         for pair in cands.windows(2) {
             prop_assert!(pair[0].rect.area() <= pair[1].rect.area() + 1e-6);
         }
-        // Every candidate contains the cursor.
+        // Every candidate contains the cursor, give or take the half pixel its edges may move
+        // when they snap to the pixel grid.
+        let slack = 0.5 / d.scale_factor + 1e-9;
         for c in &cands {
-            prop_assert!(c.rect.contains(pos), "candidate {:?} does not contain {:?}", c.rect, pos);
+            let r = c.rect;
+            let reach = Rect2f::new(r.x - slack, r.y - slack, r.width + 2.0 * slack, r.height + 2.0 * slack);
+            prop_assert!(reach.contains(pos), "candidate {:?} does not contain {:?}", r, pos);
         }
         // At most one Window candidate (frontmost unoccluded window wins).
         let window_candidates: Vec<_> = cands
