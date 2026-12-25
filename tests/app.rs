@@ -144,7 +144,10 @@ const OVERLAY: &str = "label:截图选区";
 /// pointer over that window.
 #[component]
 fn OverlayPreview() -> impl IntoElement {
-    let store = AppStore::new();
+    frozen_overlay(AppStore::new())
+}
+
+fn frozen_overlay(store: AppStore) -> impl IntoElement {
     // Only the test's own window counts, not what is really on the screen.
     store.config.update(|c| {
         c.detect_accessibility = false;
@@ -375,13 +378,38 @@ fn pinning_a_region_leaves_it_where_it_was() {
     app.press_key("t").unwrap();
     app.wait_for("label:贴图").unwrap();
     app.wait_for_gone(OVERLAY, Duration::from_secs(2)).unwrap();
-    let id = app
-        .window_ids()
-        .unwrap()
-        .into_iter()
-        .find(|id| id.starts_with("pixpaste-pin-"))
-        .unwrap();
+    let id = pin_id(&mut app);
     assert_eq!(window_frame(&mut app, &id), (40.0, 30.0, 220.0, 140.0));
+}
+
+fn pin_id(app: &mut Headless) -> String {
+    let ids = app.window_ids().unwrap();
+    ids.into_iter()
+        .find(|id| id.starts_with("pixpaste-pin-"))
+        .unwrap()
+}
+
+/// [`OverlayPreview`] where a double click does not copy.
+#[component]
+fn SingleClickPreview() -> impl IntoElement {
+    let store = AppStore::new();
+    store.config.update(|c| c.double_click_to_copy = false);
+    frozen_overlay(store)
+}
+
+#[test]
+fn a_quick_drag_after_a_click_moves_the_selection_when_a_double_click_does_not_copy() {
+    let mut app = start_desktop::<SingleClickPreview>();
+    app.wait_for(OVERLAY).unwrap();
+    // The press of the drag is the second within the time of a double click.
+    app.drag(OVERLAY, Point::default(), DragOptions::default())
+        .unwrap();
+    app.drag(OVERLAY, point(px(20.0), px(0.0)), DragOptions::default())
+        .unwrap();
+    app.press_key("t").unwrap();
+    app.wait_for("label:贴图").unwrap();
+    let id = pin_id(&mut app);
+    assert_eq!(window_frame(&mut app, &id), (60.0, 30.0, 220.0, 140.0));
 }
 
 #[test]

@@ -225,15 +225,19 @@ fn surface(
         let run = run.clone();
         move |e: &PressEvent| {
             root.focus();
+            // Where a double click does nothing, its second press may start a drag.
+            let clicks = if store.config.with_untracked(|c| c.double_click_to_copy) {
+                e.clicks
+            } else {
+                1
+            };
             let mut action = SelectionAction::None;
             overlay.update(|o| {
                 if !o.begin_mosaic(at(e.position)) {
-                    action = o.selection.on_mouse_down(at(e.position), e.clicks);
+                    action = o.selection.on_mouse_down(at(e.position), clicks);
                 }
             });
-            if action == SelectionAction::QuickCopy
-                && store.config.with_untracked(|c| c.double_click_to_copy)
-            {
+            if action == SelectionAction::QuickCopy {
                 run(CaptureAction::Copy);
             }
         }
