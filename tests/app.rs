@@ -48,13 +48,13 @@ fn settings_tabs_selects_switches_and_reset_work_end_to_end() {
     app.press("label:双击贴图关闭").unwrap();
     app.press("label:滚轮缩放贴图").unwrap();
 
-    // 4. Switch to Permissions & About tab.
+    // 4. Switch to the Permissions tab.
     app.press("权限").unwrap();
     app.wait_for("屏幕录制").unwrap();
 
-    // 5. Reset defaults restores F1 and updates status footer.
-    app.press("恢复默认").unwrap();
+    // 5. Reset defaults restores F1.
     app.press("通用").unwrap();
+    app.press("恢复所有默认设置").unwrap();
     app.wait_for("F1").unwrap();
 }
 
@@ -330,6 +330,22 @@ fn pinning_a_region_leaves_it_where_it_was() {
         .find(|id| id.starts_with("pixpaste-pin-"))
         .unwrap();
     assert_eq!(window_frame(&mut app, &id), (40.0, 30.0, 220.0, 140.0));
+}
+
+#[test]
+fn the_arrow_keys_move_through_the_pages_of_the_settings() {
+    let mut app = start_desktop::<nsh_app_pixpaste::SettingsPreview>();
+    app.wait_for("F1").unwrap();
+    // Tab goes to the sidebar first, and the arrows stay in it.
+    app.press_key("tab").unwrap();
+    app.press_key("down").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for("自动识别").unwrap();
+    app.press_key("up").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for("登录时启动").unwrap();
+    app.wait_for_gone("自动识别", Duration::from_secs(2))
+        .unwrap();
 }
 
 #[test]

@@ -15,6 +15,16 @@ pub fn card() -> View {
         .overflow_hidden()
 }
 
+/// The sections of a page, one under the other.
+pub fn sections() -> View {
+    view().gap(px(30.0))
+}
+
+/// Cards that belong together, with their heading if they have one.
+pub fn section() -> View {
+    view().gap(px(10.0))
+}
+
 /// Section heading above a grouped card.
 pub fn section_header(title: impl IntoReactive<SharedString>) -> impl IntoElement {
     text(title)
@@ -23,7 +33,6 @@ pub fn section_header(title: impl IntoReactive<SharedString>) -> impl IntoElemen
         .text_color(move || ui_tokens().foreground)
         .role(AccessibilityRole::Header)
         .px(ROW_INSET)
-        .pt(px(20.0))
 }
 
 /// Hairline between two rows of a card, as wide as what they hold.
@@ -79,6 +88,15 @@ pub fn detail_text(content: impl IntoReactive<SharedString>) -> impl IntoElement
     text(content)
         .text_size(TextSize::SMALL)
         .text_color(move || ui_tokens().muted_foreground)
+}
+
+/// What went wrong, above the cards of a page.
+pub fn error_text(content: impl IntoReactive<SharedString>) -> impl IntoElement {
+    text(content)
+        .px(ROW_INSET)
+        .text_size(TextSize::SMALL)
+        .text_color(move || ui_tokens().destructive)
+        .role(AccessibilityRole::Alert)
 }
 
 /// Floating glass container for the Capture Action Toolbar.

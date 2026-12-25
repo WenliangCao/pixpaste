@@ -114,9 +114,7 @@ pub fn App() -> impl IntoElement {
         store.cancel_capture();
     });
 
-    let mut settings_attrs = WindowAttributes::default();
-    settings_attrs.resizable = Some(false);
-    settings_attrs.maximizable = Some(false);
+    let mut settings_attrs = screens::settings::window_attributes();
     settings_attrs.close_on_escape = Some(true);
 
     // Open the Permission guidance dialog imperatively when needed.
@@ -150,7 +148,7 @@ pub fn App() -> impl IntoElement {
         .id("settings")
         .kind(WindowKind::Normal)
         .title("Pixpaste 偏好设置")
-        .default_size(size(px(560.0), px(512.0)))
+        .default_size(screens::settings::window_size())
         .default_position(WindowPosition::Center)
         .attributes(settings_attrs)
         .open(store.settings_open)
@@ -163,15 +161,12 @@ pub fn App() -> impl IntoElement {
 pub fn SettingsPreview() -> impl IntoElement {
     let store = AppStore::new();
     store.refresh_permissions();
-    let mut attrs = WindowAttributes::default();
-    attrs.resizable = Some(false);
-    attrs.maximizable = Some(false);
     app_window()
         .id("settings-preview")
         .kind(WindowKind::Normal)
         .title("Pixpaste 偏好设置")
-        .default_size(size(px(560.0), px(512.0)))
+        .default_size(screens::settings::window_size())
         .default_position(WindowPosition::Center)
-        .attributes(attrs)
+        .attributes(screens::settings::window_attributes())
         .content(move || screens::settings::settings_view(store))
 }

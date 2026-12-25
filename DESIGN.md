@@ -78,7 +78,7 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 - `sidebar`: `sidebar`, the pages of a window as a column wrapping `nsh_base::tabs()`, on the system's sidebar material; `page_header`, the page's title in the window's title bar, wrapping `nsh_base::title_bar()`.
 - `shortcut`: `shortcut_field` records a global shortcut from the keys pressed; `shortcut_label` writes one as the system does.
 - `badge`: `StatusBadge` (`Success`, `Warning`, `Neutral`, `Accent`) and `Kbd` shortcut keycap.
-- `surface`: `Card`, `SectionHeader`, `SettingRow` (optionally with a line for a value or prerequisite), `Separator`, `ErrorText`, `FloatingToolbarSurface`.
+- `surface`: `sections` and `section` (the only owners of the space between cards), `Card`, `SectionHeader`, `SettingRow` (optionally with a line for a value or prerequisite), `Separator`, `ErrorText`, `FloatingToolbarSurface`.
 - `keys`: Physical key codes and focusing a view together with its window.
 
 ## 6. Motion Tokens
@@ -153,13 +153,19 @@ All screens compose from `src/ui/` (which wraps `nsh_base` controls):
 
 ## 9. Finishing Checklist
 
-Last run on 2026-12-22, macOS 27, one Retina display. The overlay and the permission prompt were checked on screenshots with a made-up picture, the drags on 2026-12-21:
+The settings window, last run on 2026-12-25, macOS 27, one Retina display:
 
-- [x] Light and dark appearance of all four settings tabs, checked on screenshots of the running app
-- [x] Permission prompt and capture toolbar in light and dark
-- [x] Zero raw hex colors, literal text sizes and `nsh_base` controls in `src/screens/`
+- [x] All four pages in light and dark, on screenshots of the packaged app
+- [x] Sidebar hover, chosen page with the window in front and in the background, focus ring, select popup, shortcut recording and an error, on screenshots of the real AppKit window off screen; focus, popup and recording in light, the popup in dark too
+- [x] Keyboard: Tab reaches the sidebar, then the controls of the page; arrows and Return change the page
+- [x] Zero raw hex colors and `nsh_base` controls in `src/screens/`
+- [ ] Reduced motion, and the 120ms between two states: only the states before and after were seen
+- [ ] VoiceOver: only the roles and names in the accessibility tree were read
+
+The capture overlay and pins, last run on 2026-12-22 (the drags on 2026-12-21):
+
+- [x] Permission prompt and capture toolbar in light and dark; the prompt again on 2026-12-25, in light
 - [x] Capture overlay: smart candidate, dimming, size badge and magnifier, checked on a real capture
-- [x] Every `nsh_base` part styled: hover, pressed and focus on the settings window and the capture toolbar, light and dark. The toolbar takes no keyboard focus: its actions have keys of their own
-- [x] Motion inventory and reduced motion on the running app. Of the mosaic toggle and the border of a pin only the end states were caught, not the 120ms between; the permission badge was not seen changing
+- [x] The toolbar takes no keyboard focus: its actions have keys of their own
 - [x] Mouse drag on the real overlay and on a real pin, and a double click that closes the pin
 - [x] The real save dialog: cancelled, and a PNG saved

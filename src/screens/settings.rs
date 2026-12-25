@@ -3,6 +3,7 @@
 //! Created on demand when the user opens Settings from the menu bar tray and
 //! destroyed on close so idle memory returns immediately to baseline.
 
+use nsh_core::desktop::WindowAttributes;
 use nsh_core::prelude::*;
 use pixpaste_core::config::{ImageFormat, SaveBehavior};
 
@@ -11,8 +12,9 @@ use crate::session::default_save_dir;
 use crate::state::{AppStore, ShortcutStatus};
 use crate::ui::{
     BadgeTone, ButtonSize, ButtonVariant, IconName, Motion, TextSize, action_button, card,
-    detail_text, kbd, section_header, select_field, separator, setting_row, setting_row_with,
-    shortcut_field, status_badge, switch_control, tab_bar, ui_tokens,
+    detail_text, error_text, kbd, page_header, section, section_header, sections, select_field,
+    separator, setting_row, setting_row_with, shortcut_field, sidebar, sidebar_title_bar,
+    status_badge, switch_control, ui_tokens,
 };
 use crate::update::UpdateState;
 
@@ -36,133 +38,149 @@ const CAPTURE_KEYS: [(&str, &str); 8] = [
     ("⇧", "切换颜色格式"),
 ];
 
+/// Tall enough for the longest page.
+pub fn window_size() -> Size<Points> {
+    size(px(680.0), px(480.0))
+}
+
+/// How the window that holds [`settings_view`] opens.
+pub fn window_attributes() -> WindowAttributes {
+    let mut attributes = WindowAttributes::default();
+    attributes.resizable = Some(false);
+    attributes.maximizable = Some(false);
+    attributes.title_bar = Some(sidebar_title_bar());
+    attributes
+}
+
+impl SettingsTab {
+    const fn title(self) -> &'static str {
+        match self {
+            Self::General => "通用",
+            Self::Capture => "截图",
+            Self::SaveAndPin => "保存与贴图",
+            Self::Permissions => "权限",
+        }
+    }
+}
+
 pub fn settings_view(store: AppStore) -> impl IntoElement {
     let active_tab = signal(SettingsTab::General);
+    let page = element_ref();
+    // The pages share one scroll view: each opens at its top.
+    effect(move || {
+        active_tab.get();
+        page.scroll_to(Point::default(), false);
+    });
 
     view()
         .flex_1()
-        .bg(move || ui_tokens().canvas)
-        // Segmented tabs
+        .flex_row()
+        .child(sidebar(
+            "设置分类",
+            active_tab,
+            [
+                (SettingsTab::General, IconName::Settings),
+                (SettingsTab::Capture, IconName::Capture),
+                (SettingsTab::SaveAndPin, IconName::Pin),
+                (SettingsTab::Permissions, IconName::Shield),
+            ]
+            .map(|(tab, icon)| (tab, icon, tab.title())),
+        ))
         .child(
             view()
-                .px(px(20.0))
-                .py(px(12.0))
-                .border_b_1()
-                .border_color(move || ui_tokens().border)
-                .bg(move || ui_tokens().surface)
-                .child(tab_bar(
-                    "设置分类",
-                    active_tab,
-                    [
-                        (SettingsTab::General, IconName::Settings, "通用"),
-                        (SettingsTab::Capture, IconName::Capture, "截图"),
-                        (SettingsTab::SaveAndPin, IconName::Pin, "保存与贴图"),
-                        (SettingsTab::Permissions, IconName::Shield, "权限"),
-                    ],
-                )),
-        )
-        // Scrollable tab content
-        .child(
-            scroll().flex_1().child(
-                view()
-                    .p(px(16.0))
-                    .gap(px(12.0))
-                    .child(when(
-                        move || active_tab.get() == SettingsTab::General,
-                        move || general_tab(store),
-                    ))
-                    .child(when(
-                        move || active_tab.get() == SettingsTab::Capture,
-                        move || capture_tab(store),
-                    ))
-                    .child(when(
-                        move || active_tab.get() == SettingsTab::SaveAndPin,
-                        move || save_and_pin_tab(store),
-                    ))
-                    .child(when(
-                        move || active_tab.get() == SettingsTab::Permissions,
-                        move || permissions_tab(store),
-                    )),
-            ),
-        )
-        // Actions, and the last error if there is one
-        .child(
-            view()
-                .px(px(20.0))
-                .py(px(10.0))
-                .border_t_1()
-                .border_color(move || ui_tokens().border)
-                .bg(move || ui_tokens().surface)
-                .flex_row()
-                .items_center()
-                .gap_2()
+                .flex_1()
+                .bg(move || ui_tokens().canvas)
+                .child(page_header(move || active_tab.get().title()))
                 .child(
-                    text(move || store.last_error.get().unwrap_or_default())
-                        .flex_1()
-                        .text_size(TextSize::SMALL)
-                        .text_color(move || ui_tokens().destructive),
-                )
-                .child(action_button(
-                    "恢复默认",
-                    ButtonVariant::Ghost,
-                    ButtonSize::Sm,
-                    None,
-                    move || store.reset_config(),
-                ))
-                .child(action_button(
-                    "立即截图",
-                    ButtonVariant::Primary,
-                    ButtonSize::Sm,
-                    Some(IconName::Capture),
-                    move || store.start_capture(),
-                )),
+                    scroll().flex_1().element_ref(&page).child(
+                        view()
+                            .p(px(20.0))
+                            .gap(px(10.0))
+                            .child(when(
+                                move || store.last_error.with(Option::is_some),
+                                move || {
+                                    come_in().child(error_text(move || {
+                                        store.last_error.get().unwrap_or_default()
+                                    }))
+                                },
+                            ))
+                            .child(when(
+                                move || active_tab.get() == SettingsTab::General,
+                                move || general_tab(store),
+                            ))
+                            .child(when(
+                                move || active_tab.get() == SettingsTab::Capture,
+                                move || capture_tab(store),
+                            ))
+                            .child(when(
+                                move || active_tab.get() == SettingsTab::SaveAndPin,
+                                move || save_and_pin_tab(store),
+                            ))
+                            .child(when(
+                                move || active_tab.get() == SettingsTab::Permissions,
+                                move || permissions_tab(store),
+                            )),
+                    ),
+                ),
         )
 }
 
 fn general_tab(store: AppStore) -> impl IntoElement {
-    view()
-        .gap(px(14.0))
+    sections()
         .child(
-            card()
-                .child(setting_row(
-                    "截图快捷键",
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(when(
-                            move || store.shortcut_status.get() == ShortcutStatus::Conflict,
-                            || status_badge("已被占用", || BadgeTone::Warning),
-                        ))
-                        .child(shortcut_field(
+            section()
+                .child(
+                    card()
+                        .child(setting_row(
                             "截图快捷键",
-                            move || store.config.with(|c| c.capture_shortcut.clone()),
-                            move || store.pause_shortcut(),
-                            move |new| store.resume_shortcut(new),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(when(
+                                    move || store.shortcut_status.get() == ShortcutStatus::Conflict,
+                                    || status_badge("已被占用", || BadgeTone::Warning),
+                                ))
+                                .child(shortcut_field(
+                                    "截图快捷键",
+                                    move || store.config.with(|c| c.capture_shortcut.clone()),
+                                    move || store.pause_shortcut(),
+                                    move |new| store.resume_shortcut(new),
+                                )),
+                        ))
+                        .child(separator())
+                        .child(setting_row(
+                            "登录时启动",
+                            switch_control(
+                                "登录时启动",
+                                move || store.launch_at_login_enabled.get(),
+                                move |v| store.toggle_launch_at_login(v),
+                            ),
                         )),
-                ))
-                .child(separator())
-                .child(setting_row(
-                    "登录时启动",
-                    switch_control(
-                        "登录时启动",
-                        move || store.launch_at_login_enabled.get(),
-                        move |v| store.toggle_launch_at_login(v),
-                    ),
-                )),
+                )
+                .child(version_card(store)),
         )
-        .child(version_card(store))
-        .child(section_header("截图中的按键"))
         .child(
-            card()
-                .p(px(14.0))
-                .gap(px(8.0))
-                .children(CAPTURE_KEYS.chunks(2).map(|pair| {
-                    view()
-                        .flex_row()
-                        .gap_6()
-                        .children(pair.iter().map(|(keys, action)| key_hint(keys, action)))
-                })),
+            section()
+                .child(section_header("截图中的按键"))
+                .child(
+                    card()
+                        .p(px(10.0))
+                        .gap(px(8.0))
+                        .children(CAPTURE_KEYS.chunks(2).map(|pair| {
+                            view()
+                                .flex_row()
+                                .gap_6()
+                                .children(pair.iter().map(|(keys, action)| key_hint(keys, action)))
+                        })),
+                )
+                .child(view().pt(px(10.0)).items_end().child(action_button(
+                    "恢复所有默认设置",
+                    ButtonVariant::Secondary,
+                    ButtonSize::Sm,
+                    None,
+                    move || store.reset_config(),
+                ))),
         )
 }
 
@@ -287,14 +305,13 @@ fn come_in() -> View {
 /// Lines under the row of the version.
 fn note(content: impl IntoReactive<SharedString>) -> impl IntoElement {
     come_in()
-        .px(px(14.0))
-        .pb(px(11.0))
+        .px(px(10.0))
+        .pb(px(10.0))
         .child(detail_text(content))
 }
 
 fn capture_tab(store: AppStore) -> impl IntoElement {
-    view()
-        .gap(px(14.0))
+    section()
         .child(section_header("自动识别"))
         .child(
             card()
@@ -359,127 +376,117 @@ fn save_and_pin_tab(store: AppStore) -> impl IntoElement {
         (SaveBehavior::QuickSave.id(), "直接存到默认位置"),
     ];
 
-    view()
-        .gap(px(14.0))
-        .child(section_header("保存"))
+    sections()
         .child(
-            card()
-                .child(setting_row(
-                    "图片格式",
-                    select_field(
+            section().child(section_header("保存")).child(
+                card()
+                    .child(setting_row(
                         "图片格式",
-                        formats,
-                        move || {
-                            Some(SharedString::from(
-                                store.config.with(|c| c.image_format.id()),
-                            ))
-                        },
-                        move || {
-                            SharedString::from(store.config.with(|c| c.image_format.display_name()))
-                        },
-                        move |next| {
-                            if let Some(id) = next {
-                                store.update_config(|c| {
-                                    c.image_format = ImageFormat::from_id(id.as_ref());
-                                });
-                            }
-                        },
-                    ),
-                ))
-                .child(separator())
-                .child(setting_row(
-                    "保存方式",
-                    select_field(
+                        select_field(
+                            "图片格式",
+                            formats,
+                            move || {
+                                Some(SharedString::from(
+                                    store.config.with(|c| c.image_format.id()),
+                                ))
+                            },
+                            move || {
+                                SharedString::from(
+                                    store.config.with(|c| c.image_format.display_name()),
+                                )
+                            },
+                            move |next| {
+                                if let Some(id) = next {
+                                    store.update_config(|c| {
+                                        c.image_format = ImageFormat::from_id(id.as_ref());
+                                    });
+                                }
+                            },
+                        ),
+                    ))
+                    .child(separator())
+                    .child(setting_row(
                         "保存方式",
-                        save_modes,
-                        move || {
-                            Some(SharedString::from(
-                                store.config.with(|c| c.save_behavior.id()),
-                            ))
-                        },
-                        move || {
-                            let label = match store.config.with(|c| c.save_behavior) {
-                                SaveBehavior::AskEveryTime => "每次询问位置",
-                                SaveBehavior::QuickSave => "直接存到默认位置",
-                            };
-                            SharedString::from(label)
-                        },
-                        move |next| {
-                            if let Some(id) = next {
-                                store.update_config(|c| {
-                                    c.save_behavior = SaveBehavior::from_id(id.as_ref());
-                                });
-                            }
-                        },
-                    ),
-                ))
-                .child(separator())
-                .child(setting_row_with(
-                    "默认位置",
-                    detail_text(move || {
-                        store
-                            .config
-                            .with(|c| c.save_directory.clone())
-                            .unwrap_or_else(|| default_save_dir().to_string_lossy().into_owned())
-                    }),
-                    action_button(
-                        "更改…",
-                        ButtonVariant::Secondary,
-                        ButtonSize::Sm,
-                        None,
-                        move || store.pick_save_directory(),
-                    ),
-                )),
+                        select_field(
+                            "保存方式",
+                            save_modes,
+                            move || {
+                                Some(SharedString::from(
+                                    store.config.with(|c| c.save_behavior.id()),
+                                ))
+                            },
+                            move || {
+                                let label = match store.config.with(|c| c.save_behavior) {
+                                    SaveBehavior::AskEveryTime => "每次询问位置",
+                                    SaveBehavior::QuickSave => "直接存到默认位置",
+                                };
+                                SharedString::from(label)
+                            },
+                            move |next| {
+                                if let Some(id) = next {
+                                    store.update_config(|c| {
+                                        c.save_behavior = SaveBehavior::from_id(id.as_ref());
+                                    });
+                                }
+                            },
+                        ),
+                    ))
+                    .child(separator())
+                    .child(setting_row_with(
+                        "默认位置",
+                        detail_text(move || {
+                            store
+                                .config
+                                .with(|c| c.save_directory.clone())
+                                .unwrap_or_else(|| {
+                                    default_save_dir().to_string_lossy().into_owned()
+                                })
+                        }),
+                        action_button(
+                            "更改…",
+                            ButtonVariant::Secondary,
+                            ButtonSize::Sm,
+                            None,
+                            move || store.pick_save_directory(),
+                        ),
+                    )),
+            ),
         )
-        .child(section_header("贴图"))
         .child(
-            card()
-                .child(setting_row(
-                    "阴影",
-                    switch_control(
-                        "贴图阴影",
-                        move || store.config.with(|c| c.pin_shadow),
-                        move |v| store.update_config(|c| c.pin_shadow = v),
-                    ),
-                ))
-                .child(separator())
-                .child(setting_row(
-                    "双击关闭",
-                    switch_control(
-                        "双击贴图关闭",
-                        move || store.config.with(|c| c.pin_double_click_close),
-                        move |v| store.update_config(|c| c.pin_double_click_close = v),
-                    ),
-                ))
-                .child(separator())
-                .child(setting_row(
-                    "滚轮缩放",
-                    switch_control(
-                        "滚轮缩放贴图",
-                        move || store.config.with(|c| c.pin_scroll_zoom),
-                        move |v| store.update_config(|c| c.pin_scroll_zoom = v),
-                    ),
-                )),
+            section().child(section_header("贴图")).child(
+                card()
+                    .child(setting_row(
+                        "阴影",
+                        switch_control(
+                            "贴图阴影",
+                            move || store.config.with(|c| c.pin_shadow),
+                            move |v| store.update_config(|c| c.pin_shadow = v),
+                        ),
+                    ))
+                    .child(separator())
+                    .child(setting_row(
+                        "双击关闭",
+                        switch_control(
+                            "双击贴图关闭",
+                            move || store.config.with(|c| c.pin_double_click_close),
+                            move |v| store.update_config(|c| c.pin_double_click_close = v),
+                        ),
+                    ))
+                    .child(separator())
+                    .child(setting_row(
+                        "滚轮缩放",
+                        switch_control(
+                            "滚轮缩放贴图",
+                            move || store.config.with(|c| c.pin_scroll_zoom),
+                            move |v| store.update_config(|c| c.pin_scroll_zoom = v),
+                        ),
+                    )),
+            ),
         )
 }
 
 fn permissions_tab(store: AppStore) -> impl IntoElement {
-    view()
-        .gap(px(14.0))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(section_header("系统权限"))
-                .child(action_button(
-                    "刷新",
-                    ButtonVariant::Ghost,
-                    ButtonSize::Sm,
-                    Some(IconName::Refresh),
-                    move || store.refresh_permissions(),
-                )),
-        )
+    section()
         .child(
             card()
                 .child(setting_row(
@@ -550,6 +557,13 @@ fn permissions_tab(store: AppStore) -> impl IntoElement {
                         )),
                 )),
         )
+        .child(view().items_end().child(action_button(
+            "刷新",
+            ButtonVariant::Secondary,
+            ButtonSize::Sm,
+            None,
+            move || store.refresh_permissions(),
+        )))
 }
 
 /// One key of [`CAPTURE_KEYS`], in half the width of the card.
