@@ -69,7 +69,7 @@ When capture begins, Pixpaste constructs a per-display detection context:
    - Keeps one bit per cell: $E_h$ row by row, $E_v$ column by column. The edge density along **any** horizontal or vertical segment is then the number of set bits in a few adjacent words. A 2940 × 1912 display takes 0.34 MiB. The loops take the channels apart in groups of 64 cells, which the compiler turns into SIMD without `unsafe`.
    - From the cursor `(cx, cy)`, outward scans identify high-continuity enclosing top/bottom/left/right boundary lines across multiple scales (tight card/image → panel → outer container), verifies 4-sided visual coherence, and snaps each boundary to exact 1px full-resolution peak gradient.
 4. **Unified Candidate Hierarchy**
-   - Merges Tier 1 + Tier 2 + Tier 3 candidates containing the cursor, clips to display bounds, deduplicates rects within 3pt tolerance, and orders innermost-to-outermost.
+   - Merges Tier 1 + Tier 2 + Tier 3 candidates containing the cursor, clips to display bounds, deduplicates rects within 3pt tolerance (a window's own frame stays, then an element's), and orders innermost-to-outermost.
    - Hover picks the highest-confidence tight candidate; `Tab` / `Shift+Tab` (or scroll wheel while hovering) smoothly traverses the hierarchy up to the full window or full display.
 
 ## 4. Multi-Display & Mixed-DPI Coordinate System

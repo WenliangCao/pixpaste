@@ -50,6 +50,17 @@ impl CandidateSource {
             Self::Display => "屏幕",
         }
     }
+
+    /// Which of several nearly identical candidates stays, the lowest first. A window's frame
+    /// is exact, and only with it is the window cut out.
+    const fn merge_rank(self) -> u8 {
+        match self {
+            Self::Window => 0,
+            Self::AccessibilityElement => 1,
+            Self::VisualRegion => 2,
+            Self::Display => 3,
+        }
+    }
 }
 
 /// A single smart-detected candidate rectangle in display-local logical points.
@@ -889,31 +900,24 @@ impl DisplayDetector {
             label: Some(self.display.name.clone()),
         });
 
-        // Sort innermost -> outermost (smallest area first), preferring higher-priority sources on ties.
+        // Of near-identical rectangles (within 3pt on all 4 edges) the best source stays; of
+        // one source the surest, then the smallest.
         raw.sort_by(|a, b| {
-            a.rect
-                .area()
-                .total_cmp(&b.rect.area())
-                .then_with(|| a.source.cmp(&b.source))
+            (a.source.merge_rank().cmp(&b.source.merge_rank()))
                 .then_with(|| b.confidence.total_cmp(&a.confidence))
+                .then_with(|| a.rect.area().total_cmp(&b.rect.area()))
         });
-
-        // Deduplicate near-identical rectangles (within 3pt on all 4 edges).
         let mut deduped: Vec<DetectionCandidate> = Vec::with_capacity(raw.len());
         for cand in raw {
-            if let Some(existing) = deduped
-                .iter_mut()
-                .find(|e| e.rect.approx_eq(cand.rect, 3.0))
-            {
-                // Keep the higher-priority source (e.g. AX element or Window over generic Display).
-                if cand.source < existing.source || cand.confidence > existing.confidence {
-                    *existing = cand;
-                }
-            } else {
+            if !deduped.iter().any(|e| e.rect.approx_eq(cand.rect, 3.0)) {
                 deduped.push(cand);
             }
         }
 
+        // Innermost -> outermost (smallest area first).
+        deduped.sort_by(|a, b| {
+            (a.rect.area().total_cmp(&b.rect.area())).then_with(|| a.source.cmp(&b.source))
+        });
         deduped
     }
 }
