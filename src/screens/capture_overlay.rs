@@ -11,6 +11,7 @@ use nsh_core::element::{ImageSrc, WheelDelta};
 use nsh_core::prelude::*;
 use nsh_core::{ImageRendering, TouchEvent, TouchPhase};
 use pixpaste_core::color::sample_pixel;
+use pixpaste_core::detect::window_framed_by;
 use pixpaste_core::geometry::{
     Point2f, Rect2f, Size2f, place_magnifier, place_size_badge, place_toolbar,
 };
@@ -34,8 +35,6 @@ const BADGE_SIZE: Size2f = Size2f::new(120.0, 24.0);
 /// Below this side, handles would cover the selection.
 const MIN_SIDE_WITH_HANDLES: f64 = 12.0;
 const HANDLE: f32 = 9.0;
-/// How far, in points, a selection may be from a window's frame to cut the window out.
-const WINDOW_FRAME_SLACK: f64 = 0.5;
 
 const MAGNIFIER_COLS: usize = 13;
 const MAGNIFIER_ROWS: usize = 9;
@@ -87,12 +86,7 @@ pub fn capture_overlay_view(
         move |action: CaptureAction| {
             let rect = overlay.with_untracked(|o| o.selection.active_rect());
             if let Some(rect) = rect {
-                let global = display.info.local_to_global_rect(rect);
-                // Front to back, so the window seen wins over one of the same frame behind it.
-                let window = windows
-                    .iter()
-                    .find(|w| w.bounds.approx_eq(global, WINDOW_FRAME_SLACK))
-                    .map(|w| w.id);
+                let window = window_framed_by(&windows, &display.info, rect);
                 mosaics.with_untracked(|m| {
                     store.finish_capture(&display, rect, window, m, action);
                 });

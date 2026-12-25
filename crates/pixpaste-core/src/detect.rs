@@ -700,6 +700,26 @@ fn refine_horizontal_edge(buf: &PixelBufferRef<'_>, y: u32, x0: u32, x1: u32, ra
     best_y
 }
 
+/// The frontmost of `windows` (front to back in global points) whose whole frame is `rect`, in
+/// points of `display`, to the pixel. One that reaches over the display's edge is not.
+pub fn window_framed_by(
+    windows: &[WindowCandidate],
+    display: &DisplayInfo,
+    rect: Rect2f,
+) -> Option<u32> {
+    // Both are on the pixel grid, so they are the same or a whole pixel apart.
+    let same = 0.25 / display.scale_factor.max(1.0);
+    windows
+        .iter()
+        .find(|w| {
+            w.bounds
+                .translate(-display.bounds.x, -display.bounds.y)
+                .snap_to_pixel_grid(display.scale_factor)
+                .approx_eq(rect, same)
+        })
+        .map(|w| w.id)
+}
+
 /// Per-display 3-tier smart region detector.
 #[derive(Debug, Clone)]
 pub struct DisplayDetector {

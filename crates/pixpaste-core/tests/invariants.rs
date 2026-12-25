@@ -3,7 +3,8 @@
 use pixpaste_core::color::{RgbColor, sample_pixel};
 use pixpaste_core::config::{AppConfig, ImageFormat};
 use pixpaste_core::detect::{
-    CandidateSource, DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat, WindowCandidate,
+    CandidateSource, DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat,
+    WindowCandidate, window_framed_by,
 };
 use pixpaste_core::geometry::{
     DisplayInfo, PixelRect, Point2f, Rect2f, Size2f, place_magnifier, place_size_badge,
@@ -630,4 +631,57 @@ proptest! {
             }
         }
     }
+}
+
+fn window(id: u32, bounds: Rect2f) -> WindowCandidate {
+    WindowCandidate {
+        id,
+        owner_pid: 1,
+        owner_name: format!("App {id}"),
+        title: String::new(),
+        bounds,
+        layer: 0,
+        alpha: 1.0,
+    }
+}
+
+#[test]
+fn counterexample_a_selection_one_pixel_off_a_window_is_not_the_window() {
+    let d = display(400.0, 300.0, 800, 600, 2.0);
+    let bounds = Rect2f::new(40.0, 30.0, 220.0, 140.0);
+    let windows = [window(7, bounds)];
+    let framed = |rect| window_framed_by(&windows, &d, rect);
+    assert_eq!(framed(bounds), Some(7));
+    for (dx, dy) in [(0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5), (1.0, 0.0)] {
+        assert_eq!(
+            framed(bounds.translate(dx, dy)),
+            None,
+            "moved by {dx}, {dy}"
+        );
+    }
+    let wider = Rect2f::new(40.0, 30.0, 220.5, 140.0);
+    assert_eq!(framed(wider), None);
+}
+
+#[test]
+fn a_window_is_framed_by_its_suggestion_wherever_it_lies() {
+    // On another display, between two pixels, and in front of one with the same frame.
+    let mut d = display(400.0, 300.0, 800, 600, 2.0);
+    d.bounds = Rect2f::new(-400.0, 100.0, 400.0, 300.0);
+    let bounds = Rect2f::new(-360.2, 130.3, 219.9, 140.1);
+    let windows = [window(7, bounds), window(8, bounds)];
+    let detector = DisplayDetector::new(d.clone(), &windows, None);
+    let suggested = &detector.query(
+        Point2f::new(100.0, 80.0),
+        &[],
+        None,
+        DetectionConfig::default(),
+    )[0];
+    assert_eq!(suggested.source, CandidateSource::Window);
+    assert_eq!(window_framed_by(&windows, &d, suggested.rect), Some(7));
+
+    // Of a window that reaches over the edge, only a part is selected.
+    let over = [window(9, Rect2f::new(-440.0, 130.0, 200.0, 100.0))];
+    let part = Rect2f::new(0.0, 30.0, 160.0, 100.0);
+    assert_eq!(window_framed_by(&over, &d, part), None);
 }
