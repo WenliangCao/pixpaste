@@ -116,9 +116,11 @@ impl Rect2f {
         Point2f::new(self.x + self.width * 0.5, self.y + self.height * 0.5)
     }
 
+    /// Whether `p` is in the rectangle. As with pixels, the right and bottom edges belong to
+    /// what comes after it, so of two rectangles side by side only one has a point.
     #[inline]
     pub fn contains(self, p: Point2f) -> bool {
-        p.x >= self.x && p.x <= self.right() && p.y >= self.y && p.y <= self.bottom()
+        p.x >= self.x && p.x < self.right() && p.y >= self.y && p.y < self.bottom()
     }
 
     /// Intersection of two rectangles, returning `None` if disjoint or zero-area.

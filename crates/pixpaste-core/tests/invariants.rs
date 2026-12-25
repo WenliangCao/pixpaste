@@ -858,3 +858,37 @@ fn a_window_is_not_replaced_by_what_nearly_fills_it() {
         assert_eq!(found.len(), 2);
     }
 }
+
+#[test]
+fn counterexample_the_window_suggested_has_the_pixel_under_the_pointer() {
+    let d = display(400.0, 300.0, 800, 600, 2.0);
+    // Side by side, the left one in front, and both down to the bottom of the display.
+    let windows = [
+        window(1, Rect2f::new(20.0, 30.0, 160.0, 270.0)),
+        window(2, Rect2f::new(180.0, 30.0, 220.0, 270.0)),
+    ];
+    let detector = DisplayDetector::new(d.clone(), &windows, None);
+    for (x, id) in [
+        (20.0, 1),
+        (179.5, 1),
+        (179.9, 1),
+        (180.0, 2),
+        (180.5, 2),
+        // The edge of the display, where a drag beyond it leaves the pointer.
+        (400.0, 2),
+    ] {
+        for y in [30.0, 100.0, 300.0] {
+            let at = Point2f::new(x, y);
+            let found = detector.query(at, &[], None, DetectionConfig::default());
+            assert_eq!(
+                window_framed_by(&windows, &d, found[0].rect),
+                Some(id),
+                "{at:?}"
+            );
+            let (column, row) = d.local_point_to_pixel(at);
+            let area = d.local_rect_to_pixels(found[0].rect);
+            assert!((area.x..area.x + area.width).contains(&column), "{at:?}");
+            assert!((area.y..area.y + area.height).contains(&row), "{at:?}");
+        }
+    }
+}
