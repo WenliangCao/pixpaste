@@ -43,7 +43,7 @@ const MAGNIFIER_WIDTH: f32 = MAGNIFIER_COLS as f32 * MAGNIFIER_CELL;
 const MAGNIFIER_GRID_HEIGHT: f32 = MAGNIFIER_ROWS as f32 * MAGNIFIER_CELL;
 const MAGNIFIER_FOOTER: f32 = 46.0;
 
-/// The overlay of one display. `pointer` is in global points.
+/// The overlay of one display. `pointer` is in its points, if it is on this display.
 pub fn capture_overlay_view(
     store: AppStore,
     display: Arc<CapturedDisplay>,
@@ -54,11 +54,7 @@ pub fn capture_overlay_view(
     let bounds = info.local_bounds();
     let outside = Point2f::new(-1.0, -1.0);
     let overlay = signal_with(
-        OverlayState::new(
-            info.clone(),
-            &windows,
-            pointer.map_or(outside, |at| info.global_to_local_point(at)),
-        ),
+        OverlayState::new(info.clone(), &windows, pointer.unwrap_or(outside)),
         SignalEquals::Never,
     );
     let color_format = signal(ColorFormat::HexUpper);

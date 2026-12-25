@@ -18,7 +18,7 @@ use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
 use pixpaste_core::RgbaImage;
 use pixpaste_core::config::{AppConfig, ImageFormat, SaveBehavior};
-use pixpaste_core::geometry::{Point2f, Rect2f};
+use pixpaste_core::geometry::{Point2f, Rect2f, display_under};
 use pixpaste_core::pin::PinView;
 use pixpaste_core::platform::PermissionStatus;
 
@@ -324,17 +324,15 @@ impl AppStore {
     /// Cover every display of `session` with its frozen picture, to select a region.
     /// The keyboard goes to the display `pointer` (in global points) is on.
     pub fn open_overlay(self, session: CaptureSession, pointer: Option<Point2f>) {
-        let focused = pointer
-            .and_then(|at| {
-                let on_it = |d: &Arc<CapturedDisplay>| d.info.bounds.contains(at);
-                session.displays.iter().position(on_it)
-            })
-            .unwrap_or(0);
+        let under =
+            pointer.and_then(|at| display_under(session.displays.iter().map(|d| &d.info), at));
+        let focused = under.map_or(0, |(index, _)| index);
         let mut opened_windows = Vec::with_capacity(session.displays.len());
 
         for (index, display) in session.displays.iter().enumerate() {
             let info = &display.info;
             let display = Arc::clone(display);
+            let pointer = under.and_then(|(on, at)| (on == index).then_some(at));
             let windows = Arc::clone(&session.windows);
             let win_id = format!("pixpaste-capture-{}-{index}", session.id);
             let mut attrs = WindowAttributes::default();

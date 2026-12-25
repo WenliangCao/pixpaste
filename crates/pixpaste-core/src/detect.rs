@@ -812,11 +812,7 @@ impl DisplayDetector {
     ) -> Vec<DetectionCandidate> {
         let display_rect = self.display.local_bounds();
         // On the edge of the display the pointer is over the last pixel.
-        let pixel = 1.0 / self.display.scale_factor.max(1.0);
-        let local_pos = Point2f::new(
-            local_pos.x.min(display_rect.right() - pixel),
-            local_pos.y.min(display_rect.bottom() - pixel),
-        );
+        let (local_pos, _) = self.display.nearest_pixel(local_pos);
         let mut raw: Vec<DetectionCandidate> = Vec::with_capacity(12);
 
         // 1. Tier 1: Frontmost unoccluded window containing `local_pos`.

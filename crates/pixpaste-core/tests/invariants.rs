@@ -9,8 +9,8 @@ use pixpaste_core::detect::{
     VisualEdgeIndex, WindowCandidate, window_framed_by,
 };
 use pixpaste_core::geometry::{
-    DisplayInfo, PixelRect, Point2f, Rect2f, Size2f, place_magnifier, place_size_badge,
-    place_toolbar,
+    DisplayInfo, PixelRect, Point2f, Rect2f, Size2f, display_under, place_magnifier,
+    place_size_badge, place_toolbar,
 };
 use pixpaste_core::image::RgbaImage;
 use pixpaste_core::mosaic::mosaic;
@@ -891,4 +891,22 @@ fn counterexample_the_window_suggested_has_the_pixel_under_the_pointer() {
             assert!((area.y..area.y + area.height).contains(&row), "{at:?}");
         }
     }
+}
+
+#[test]
+fn the_pointer_is_on_exactly_one_display() {
+    // A small display on the right of a larger one, and one above it.
+    let mut displays = vec![display(400.0, 300.0, 800, 600, 2.0); 3];
+    displays[1].bounds = Rect2f::new(400.0, 0.0, 200.0, 100.0);
+    displays[2].bounds = Rect2f::new(0.0, -200.0, 400.0, 200.0);
+    let on = |x, y| display_under(&displays, Point2f::new(x, y)).unwrap();
+    assert_eq!(on(399.5, 80.0), (0, Point2f::new(399.5, 80.0)));
+    assert_eq!(on(400.0, 80.0), (1, Point2f::new(0.0, 80.0)));
+    assert_eq!(on(100.0, 0.0), (0, Point2f::new(100.0, 0.0)));
+    assert_eq!(on(100.0, -0.5), (2, Point2f::new(100.0, 199.5)));
+    // The outer edges.
+    assert_eq!(on(600.0, 50.0), (1, Point2f::new(199.5, 50.0)));
+    assert_eq!(on(100.0, 300.0), (0, Point2f::new(100.0, 299.5)));
+    assert_eq!(on(400.0, 300.0), (0, Point2f::new(399.5, 299.5)));
+    assert_eq!(display_under(&[], Point2f::default()), None);
 }

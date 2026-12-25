@@ -220,6 +220,54 @@ fn frozen_overlay(store: AppStore) -> impl IntoElement {
         )
 }
 
+/// A red display of 400 x 300 pt and a blue one on its right, and the pointer on the first
+/// column of the blue one.
+#[component]
+fn TwoDisplays() -> impl IntoElement {
+    let store = AppStore::new();
+    store.config.update(|c| c.detect_accessibility = false);
+    let display = |id: u32, x: f64, color: [u8; 4]| {
+        let info = DisplayInfo {
+            id,
+            name: format!("Test {id}"),
+            bounds: Rect2f::new(x, 0.0, 400.0, 300.0),
+            scale_factor: 2.0,
+            pixel_width: 800,
+            pixel_height: 600,
+            is_primary: id == 1,
+        };
+        CapturedDisplay::new(
+            info,
+            RgbaImage::new(800, 600, color.repeat(800 * 600)).unwrap(),
+        )
+    };
+    let displays = vec![
+        display(1, 0.0, [255, 0, 0, 255]),
+        display(2, 400.0, [0, 0, 255, 255]),
+    ];
+    store.open_overlay(
+        CaptureSession::new(displays, Vec::new()),
+        Some(Point2f::new(400.0, 80.0)),
+    );
+    view()
+}
+
+#[test]
+fn only_the_display_under_the_pointer_shows_the_magnifier_and_has_the_keys() {
+    let mut app = start_desktop::<TwoDisplays>();
+    app.wait_for("#0000FF").unwrap();
+    app.wait_for("0, 160").unwrap();
+    assert!(!app.shows("#FF0000"));
+    let focused: Vec<_> = app
+        .window_ids()
+        .unwrap()
+        .into_iter()
+        .filter(|id| id.starts_with("pixpaste-capture-"))
+        .map(|id| app.window_state(&id).unwrap().unwrap().focused)
+        .collect();
+    assert_eq!(focused, [false, true]);
+}
+
 #[test]
 fn a_closed_capture_frees_its_frozen_pixels() {
     let mut app = start_desktop::<OverlayPreview>();
