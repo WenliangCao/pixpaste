@@ -422,7 +422,9 @@ impl SelectionState {
             self.selection = Some(self.snap_inside_bounds(next));
             SelectionAction::Redraw
         } else {
-            self.cursor = self.clamp_point(Point2f::new(self.cursor.x + sx, self.cursor.y + sy));
+            // From pixel to pixel: the edge itself, where the mouse can be, is past the last.
+            let from = self.clamp_to_pixels(self.cursor);
+            self.cursor = self.clamp_to_pixels(Point2f::new(from.x + sx, from.y + sy));
             SelectionAction::Redraw
         }
     }
@@ -465,6 +467,17 @@ impl SelectionState {
         snapped
             .intersect(self.display_bounds)
             .unwrap_or_else(|| snapped.clamp_inside(self.display_bounds))
+    }
+
+    /// The nearest point of the display that is on one of its pixels.
+    fn clamp_to_pixels(&self, p: Point2f) -> Point2f {
+        let pixel = 1.0 / self.scale_factor;
+        let bounds = self.display_bounds;
+        let p = self.clamp_point(p);
+        Point2f::new(
+            p.x.min(bounds.right() - pixel).max(bounds.left()),
+            p.y.min(bounds.bottom() - pixel).max(bounds.top()),
+        )
     }
 
     #[inline]
@@ -616,6 +629,24 @@ mod tests {
             SelectionState::hit_test_handle(rect, outside),
             Some(TopLeft)
         );
+    }
+
+    #[test]
+    fn every_key_press_moves_the_pointer_a_pixel_at_the_edges_too() {
+        let mut st = SelectionState::new(bounds(), 2.0, Point2f::new(1279.0, 831.0));
+        let mut pixel_after = |dx, dy| {
+            st.nudge(dx, dy, false, 0.5);
+            (st.cursor.x * 2.0, st.cursor.y * 2.0)
+        };
+        assert_eq!(pixel_after(1, 1), (2559.0, 1663.0));
+        // The last pixel of each side.
+        assert_eq!(pixel_after(1, 1), (2559.0, 1663.0));
+        assert_eq!(pixel_after(-1, -1), (2558.0, 1662.0));
+
+        // The mouse can leave the pointer on the edge itself.
+        st.on_mouse_move(Point2f::new(1280.0, 832.0), false);
+        st.nudge(-1, -1, false, 0.5);
+        assert_eq!(st.cursor, Point2f::new(1279.0, 831.0));
     }
 
     #[test]
