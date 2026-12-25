@@ -578,6 +578,21 @@ fn a_shortcut_is_recorded_from_the_keys_pressed() {
 }
 
 #[test]
+fn recording_again_before_the_system_answered_is_no_conflict() {
+    // No system answers a headless app, so the keys recorded first stay unanswered.
+    let mut app = start_desktop::<nsh_app_pixpaste::SettingsPreview>();
+    let field = "label:截图快捷键";
+    app.wait_for("F1").unwrap();
+    app.press(field).unwrap();
+    app.press_key("f6").unwrap();
+    app.wait_for("F6").unwrap();
+    app.press(field).unwrap();
+    app.wait_for("按下快捷键").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert!(!app.shows("已被占用"));
+}
+
+#[test]
 fn closing_the_window_during_a_recording_ends_it_cleanly() {
     // The engine catches a panic in a binding and goes on, so watch for one.
     static PANICKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

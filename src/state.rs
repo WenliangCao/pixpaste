@@ -197,7 +197,16 @@ impl AppStore {
 
     /// Lets the keys of the capture shortcut through while another one is recorded.
     pub fn pause_shortcut(self) {
+        // Taking back a registration answers it with `false`, which is no conflict.
+        self.next_shortcut_attempt();
         unregister_all_global_shortcuts();
+    }
+
+    /// The number of a new attempt; the answers to those before it no longer count.
+    fn next_shortcut_attempt(self) -> u64 {
+        let attempt = self.shortcut_attempt.get_untracked() + 1;
+        self.shortcut_attempt.set(attempt);
+        attempt
     }
 
     /// Takes `new` as the capture shortcut, if there is one, and listens again.
@@ -219,8 +228,7 @@ impl AppStore {
             .owner
             .run(|| register_global_shortcut(&stroke, move || self.start_capture()));
         // A registration taken back before the system answered reports `false` too.
-        let attempt = self.shortcut_attempt.get_untracked() + 1;
-        self.shortcut_attempt.set(attempt);
+        let attempt = self.next_shortcut_attempt();
         spawn(async move {
             let ok = answer.await;
             if self.shortcut_attempt.get_untracked() != attempt {
