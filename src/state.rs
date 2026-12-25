@@ -13,7 +13,6 @@ use nsh_core::element::desktop::{
     WindowRef, launch_at_login, open_window, register_global_shortcut, set_launch_at_login,
     unregister_all_global_shortcuts, window as app_window,
 };
-use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
@@ -186,13 +185,13 @@ impl AppStore {
             .with_untracked(|c| c.save_directory.as_ref().map(PathBuf::from))
             .unwrap_or_else(default_save_dir);
         spawn(async move {
-            let dialog = OpenDialog::folders()
+            let chosen = file_dialog()
                 .title("选择默认截图保存位置")
                 .button_label("选择")
-                .directory(current);
-            if let Ok(Some(paths)) = pick_paths(dialog).await
-                && let Some(dir) = paths.into_iter().next()
-            {
+                .directory(current)
+                .open_folder()
+                .await;
+            if let Ok(Some(dir)) = chosen {
                 let s = dir.to_string_lossy().into_owned();
                 self.update_config(|c| c.save_directory = Some(s));
             }
@@ -435,7 +434,7 @@ impl AppStore {
                 .filter(|f| *f != cfg.image_format),
         );
         let dialog = formats.fold(
-            SaveDialog::new()
+            file_dialog()
                 .title("保存截图")
                 .button_label("保存")
                 .file_name(file_name)
@@ -453,7 +452,7 @@ impl AppStore {
             spawn(async move {
                 let chosen = match panel {
                     Ok(answer) => answer.await.unwrap_or(Ok(None)),
-                    Err(_) => pick_save_path(dialog).await,
+                    Err(_) => dialog.save_file().await,
                 };
                 match chosen {
                     Ok(Some(path)) => {

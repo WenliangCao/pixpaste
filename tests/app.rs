@@ -289,7 +289,7 @@ fn saving_asks_where_and_takes_the_format_from_the_name_chosen() {
         .join(format!("saved-capture-{}.jpg", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let mut app = start_desktop::<OverlayPreview>();
-    app.on_pick_save_path(Some(path.clone())).unwrap();
+    app.on_save_dialog(Some(path.clone())).unwrap();
     app.wait_for(OVERLAY).unwrap();
     app.drag(OVERLAY, Point::default(), DragOptions::default())
         .unwrap();
