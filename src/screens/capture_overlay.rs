@@ -577,7 +577,7 @@ fn magnifier(
         .w(px(MAGNIFIER_WIDTH))
         .h(px(MAGNIFIER_GRID_HEIGHT + MAGNIFIER_FOOTER))
         .pointer_events(PointerEvents::None)
-        .rounded(move || ui_tokens().radius_card)
+        .rounded(move || ui_tokens().radius_popup)
         .overflow_hidden()
         .bg(move || ui_tokens().hud)
         .child(cells)
@@ -622,7 +622,7 @@ fn magnifier(
             view()
                 .absolute()
                 .inset_0()
-                .rounded(move || ui_tokens().radius_card)
+                .rounded(move || ui_tokens().radius_popup)
                 .border_1()
                 .border_color(move || ui_tokens().hud_border),
         )

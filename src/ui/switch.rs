@@ -1,4 +1,5 @@
-//! Styled macOS-native `Switch` wrapping `nsh_base::switch()`.
+//! Styled `Switch` wrapping `nsh_base::switch()`, in the size the system gives a switch in a
+//! settings form.
 
 use nsh_base::switch;
 use nsh_core::prelude::*;
@@ -18,8 +19,8 @@ pub fn switch_control(
         .focus_visible(|s| focus_ring(s.rounded_full()))
         .track_style(|s| {
             s.w(px(36.0))
-                .h(px(20.0))
-                .p(px(2.0))
+                .h(px(16.0))
+                .p(px(1.5))
                 .rounded_full()
                 .justify_center()
                 .bg(move || ui_tokens().switch_track_off)
@@ -28,12 +29,13 @@ pub fn switch_control(
                 .checked(|s| s.bg(move || ui_tokens().primary))
         })
         .thumb_style(|s| {
-            s.size(px(16.0))
+            s.w(px(21.0))
+                .h(px(13.0))
                 .rounded_full()
                 .bg(move || ui_tokens().switch_thumb)
                 .shadow_sm()
                 .transition_transform()
                 .duration(Motion::FAST)
-                .checked(|s| s.translate_x(px(16.0)))
+                .checked(|s| s.translate_x(px(12.0)))
         })
 }

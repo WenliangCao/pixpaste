@@ -15,7 +15,7 @@ pub enum IconName {
     Settings,
     Shield,
     Check,
-    ChevronDown,
+    ChevronsUpDown,
     Refresh,
     Mosaic,
 }
@@ -51,7 +51,9 @@ fn raw_svg(name: IconName) -> &'static str {
         IconName::Settings => include_str!("../../assets/icons/settings.svg"),
         IconName::Shield => include_str!("../../assets/icons/shield.svg"),
         IconName::Check => include_str!("../../assets/icons/check.svg"),
-        IconName::ChevronDown => include_str!("../../assets/icons/chevron-down.svg"),
+        IconName::ChevronsUpDown => {
+            include_str!("../../assets/icons/chevrons-up-down.svg")
+        }
         IconName::Refresh => include_str!("../../assets/icons/refresh.svg"),
         IconName::Mosaic => include_str!("../../assets/icons/mosaic.svg"),
     }

@@ -33,7 +33,7 @@ impl Motion {
 pub struct TextSize;
 
 impl TextSize {
-    /// Toolbar and tab labels, readouts, badges, keycaps and the line under a setting.
+    /// Toolbar labels, readouts, badges, keycaps and the line under a setting.
     pub const SMALL: Points = px(12.0);
     /// Names of settings, section headings, values and standard buttons.
     pub const BODY: Points = px(13.0);
@@ -45,6 +45,8 @@ impl TextSize {
 #[derive(Clone, Copy)]
 pub struct UiTokens {
     pub canvas: AdaptiveColor,
+    /// The sidebar where the system draws no material under it.
+    pub sidebar: AdaptiveColor,
     pub surface: AdaptiveColor,
     pub surface_elevated: AdaptiveColor,
     pub toolbar_glass_tint: AdaptiveColor,
@@ -56,6 +58,8 @@ pub struct UiTokens {
     pub secondary_hover: AdaptiveColor,
     pub ghost_hover: AdaptiveColor,
     pub border: AdaptiveColor,
+    /// Hairlines between the rows of a card and under a page's title.
+    pub separator: AdaptiveColor,
     pub ring: AdaptiveColor,
     pub destructive: AdaptiveColor,
     pub destructive_foreground: AdaptiveColor,
@@ -64,6 +68,10 @@ pub struct UiTokens {
     pub warning: AdaptiveColor,
     pub warning_tint: AdaptiveColor,
     pub accent_tint: AdaptiveColor,
+    /// The chosen page of the sidebar while the window is in the background.
+    pub selection_inactive: AdaptiveColor,
+    pub icon_tile: AdaptiveColor,
+    pub icon_tile_foreground: AdaptiveColor,
     pub switch_track_off: AdaptiveColor,
     pub switch_thumb: AdaptiveColor,
     /// Outline of a pinned image, over any picture.
@@ -86,37 +94,45 @@ pub struct UiTokens {
     pub magnifier_void: AdaptiveColor,
     pub radius_control: Points,
     pub radius_card: Points,
+    pub radius_popup: Points,
     pub radius_toolbar: Points,
     pub radius_hud: Points,
 }
 
 /// Current semantic UI tokens adapting automatically to system Light / Dark mode.
 pub fn ui_tokens() -> UiTokens {
+    // The color the user chose in System Settings.
+    let accent = accent_color().unwrap_or_else(|| AdaptiveColor::new(rgb(0x007aff), rgb(0x0a84ff)));
     UiTokens {
-        canvas: AdaptiveColor::new(rgb(0xf5f5f7), rgb(0x1c1c1e)),
-        surface: AdaptiveColor::new(rgb(0xffffff), rgb(0x262629)),
-        surface_elevated: AdaptiveColor::new(rgb(0xffffff), rgb(0x2c2c30)),
+        canvas: AdaptiveColor::new(rgb(0xffffff), rgb(0x282828)),
+        sidebar: AdaptiveColor::new(rgb(0xf5f5f7), rgb(0x242426)),
+        surface: AdaptiveColor::new(rgb(0xf9f9f9), rgb(0x313131)),
+        surface_elevated: AdaptiveColor::new(rgb(0xffffff), rgb(0x3a3a3c)),
         toolbar_glass_tint: AdaptiveColor::new(
             rgb(0xffffff).opacity(0.88),
             rgb(0x222226).opacity(0.86),
         ),
         foreground: AdaptiveColor::new(rgb(0x1d1d1f), rgb(0xf5f5f7)),
         muted_foreground: AdaptiveColor::new(rgb(0x6e6e73), rgb(0x98989d)),
-        primary: AdaptiveColor::new(rgb(0x007aff), rgb(0x0a84ff)),
+        primary: accent,
         primary_foreground: AdaptiveColor::new(rgb(0xffffff), rgb(0xffffff)),
-        secondary: AdaptiveColor::new(rgb(0xe8e8ed), rgb(0x34343a)),
-        secondary_hover: AdaptiveColor::new(rgb(0xdcdce3), rgb(0x3e3e45)),
+        secondary: AdaptiveColor::new(rgb(0xe9e9e9), rgb(0x464646)),
+        secondary_hover: AdaptiveColor::new(rgb(0xdfdfdf), rgb(0x525252)),
         ghost_hover: AdaptiveColor::new(rgb(0x000000).opacity(0.06), rgb(0xffffff).opacity(0.09)),
-        border: AdaptiveColor::new(rgb(0xd8d8df), rgb(0x3a3a40)),
-        ring: AdaptiveColor::new(rgb(0x007aff), rgb(0x0a84ff)),
+        border: AdaptiveColor::new(rgb(0xd8d8df), rgb(0x4a4a4e)),
+        separator: AdaptiveColor::new(rgb(0xefefef), rgb(0x3e3e3e)),
+        ring: accent,
         destructive: AdaptiveColor::new(rgb(0xd70015), rgb(0xff453a)),
         destructive_foreground: AdaptiveColor::new(rgb(0xffffff), rgb(0xffffff)),
         success: AdaptiveColor::new(rgb(0x1e8e3e), rgb(0x30d158)),
         success_tint: AdaptiveColor::new(rgb(0x1e8e3e).opacity(0.12), rgb(0x30d158).opacity(0.16)),
         warning: AdaptiveColor::new(rgb(0xb26a00), rgb(0xffd60a)),
         warning_tint: AdaptiveColor::new(rgb(0xb26a00).opacity(0.13), rgb(0xffd60a).opacity(0.15)),
-        accent_tint: AdaptiveColor::new(rgb(0x007aff).opacity(0.12), rgb(0x0a84ff).opacity(0.18)),
-        switch_track_off: AdaptiveColor::new(rgb(0xcfcfd6), rgb(0x48484f)),
+        accent_tint: AdaptiveColor::new(accent.light.opacity(0.12), accent.dark.opacity(0.18)),
+        selection_inactive: AdaptiveColor::new(rgb(0xdcdcdc), rgb(0x4a4a4a)),
+        icon_tile: AdaptiveColor::new(rgb(0x8e8e93), rgb(0x636366)),
+        icon_tile_foreground: rgb(0xffffff).into(),
+        switch_track_off: AdaptiveColor::new(rgb(0xdddddd), rgb(0x555555)),
         switch_thumb: AdaptiveColor::new(rgb(0xffffff), rgb(0xffffff)),
         pin_border: rgb(0x80808c).opacity(0.25).into(),
         pin_border_hover: rgb(0x0a84ff).opacity(0.85).into(),
@@ -130,8 +146,9 @@ pub fn ui_tokens() -> UiTokens {
         hud_muted_foreground: rgb(0xa6a6b3).into(),
         magnifier_grid: rgb(0xffffff).opacity(0.12).into(),
         magnifier_void: rgb(0x1f1f24).into(),
-        radius_control: px(7.0),
-        radius_card: px(10.0),
+        radius_control: px(6.0),
+        radius_card: px(12.0),
+        radius_popup: px(10.0),
         radius_toolbar: px(11.0),
         radius_hud: px(6.0),
     }

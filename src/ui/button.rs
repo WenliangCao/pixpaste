@@ -30,9 +30,10 @@ pub fn action_button(
     leading_icon: Option<IconName>,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    let (h, px_pad, text_sz) = match size {
-        ButtonSize::Sm => (px(28.0), px(10.0), TextSize::SMALL),
-        ButtonSize::Md => (px(32.0), px(12.0), TextSize::BODY),
+    let (h, px_pad) = match size {
+        // The system's push button.
+        ButtonSize::Sm => (px(24.0), px(12.0)),
+        ButtonSize::Md => (px(32.0), px(12.0)),
     };
 
     let fg_fn = move || match variant {
@@ -79,12 +80,7 @@ pub fn action_button(
         b = b.child(icon(ic, IconSize::Sm, fg_fn));
     }
 
-    b.child(
-        text(label)
-            .text_size(text_sz)
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(fg_fn),
-    )
+    b.child(text(label).text_size(TextSize::BODY).text_color(fg_fn))
 }
 
 /// Compact icon-only button with required accessibility label.

@@ -97,8 +97,8 @@ pub fn shortcut_field(
         .element_ref(&root)
         .accessibility_label(accessibility_label)
         .on_press(on_press)
-        .h(px(30.0))
-        .min_w(px(164.0))
+        .h(px(24.0))
+        .min_w(px(140.0))
         .px(px(10.0))
         .items_center()
         .justify_center()
@@ -108,14 +108,14 @@ pub fn shortcut_field(
             if recording.get() {
                 ui_tokens().primary
             } else {
-                ui_tokens().border
+                ui_tokens().primary.opacity(0.0)
             }
         })
-        .bg(move || ui_tokens().surface)
+        .bg(move || ui_tokens().secondary)
         .transition_colors()
         .duration(Motion::INSTANT)
-        .hover(|s| s.bg(move || ui_tokens().secondary))
-        .active(|s| s.bg(move || ui_tokens().secondary_hover))
+        .hover(|s| s.bg(move || ui_tokens().secondary_hover))
+        .active(|s| s.opacity(0.86))
         .focus_visible(focus_ring)
         .child(
             text(move || {
@@ -126,7 +126,6 @@ pub fn shortcut_field(
                 }
             })
             .text_size(TextSize::BODY)
-            .font_weight(FontWeight::MEDIUM)
             .text_color(move || {
                 if recording.get() {
                     ui_tokens().primary

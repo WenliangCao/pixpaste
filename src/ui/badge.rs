@@ -48,8 +48,6 @@ pub fn kbd(label: impl IntoReactive<SharedString>) -> impl IntoElement {
         .px(px(6.0))
         .py(px(2.0))
         .rounded(px(5.0))
-        .border_1()
-        .border_color(move || ui_tokens().border)
         .bg(move || ui_tokens().secondary)
         .child(
             text(label)
