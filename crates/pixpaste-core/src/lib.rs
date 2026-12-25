@@ -17,6 +17,7 @@ pub mod parallel;
 pub mod pin;
 pub mod platform;
 pub mod selection;
+mod srgb;
 
 pub use color::{ColorFormat, RgbColor};
 pub use config::{AppConfig, ImageFormat, SaveBehavior};

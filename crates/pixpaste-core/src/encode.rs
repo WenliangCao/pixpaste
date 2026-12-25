@@ -4,15 +4,18 @@
 //! would encode the whole, and put together as one ordinary file: each format has a place
 //! where its compression may start afresh.
 
+use std::borrow::Cow;
 use std::io::{Cursor, Write};
 
 use tiff::encoder::compression::{CompressionAlgorithm, Lzw};
-use tiff::encoder::{Compression, Rational, TiffEncoder};
+use tiff::encoder::{Compression, Rational, TiffEncoder, TiffValue};
 use tiff::tags::{
     CompressionMethod, ExtraSamples, PhotometricInterpretation, ResolutionUnit, SampleFormat, Tag,
+    Type,
 };
 
 use crate::parallel::on_all_cores;
+use crate::srgb::icc_profile;
 
 /// Rows of straight RGBA pixels. When `opaque`, the alpha is not to be read.
 #[derive(Clone, Copy)]
@@ -285,7 +288,23 @@ fn jpeg_layout(file: &[u8]) -> Option<(usize, usize)> {
     }
 }
 
-/// Encodes as TIFF with LZW compression.
+/// An ICC profile, which TIFF holds as bytes of no type it knows.
+struct IccProfile(Vec<u8>);
+
+impl TiffValue for IccProfile {
+    const BYTE_LEN: u8 = 1;
+    const FIELD_TYPE: Type = Type::UNDEFINED;
+
+    fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    fn data(&self) -> Cow<'_, [u8]> {
+        Cow::Borrowed(&self.0)
+    }
+}
+
+/// Encodes as TIFF with LZW compression, tagged as sRGB.
 pub fn tiff(pixels: Pixels<'_>, dpi: f64) -> Result<Vec<u8>, String> {
     write_tiff(pixels, dpi).map_err(|e| e.to_string())
 }
@@ -350,6 +369,7 @@ fn write_tiff(pixels: Pixels<'_>, dpi: f64) -> tiff::TiffResult<Vec<u8>> {
         Tag::SampleFormat,
         &[SampleFormat::Uint.to_u16(); 4][..samples],
     )?;
+    file.write_tag(Tag::IccProfile, IccProfile(icc_profile()))?;
     file.finish()?;
     Ok(out.into_inner())
 }
@@ -512,6 +532,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_tiff_says_that_its_colors_are_srgb() {
+        let (data, height) = picture(700, 1, true);
+        let pixels = Pixels {
+            data: &data,
+            width: 700,
+            height,
+            opaque: true,
+        };
+        let file = tiff(pixels, 144.0).unwrap();
+        let (_, entries) = tiff_directory(&file);
+        let [_, kind, count, at] = entries.into_iter().find(|e| e[0] == 34675).unwrap();
+        assert_eq!(kind, 7);
+        assert_eq!(file[at as usize..][..count as usize], icc_profile());
     }
 
     /// The strips decode to what the encoder makes of the whole, to the last pixel.

@@ -36,6 +36,7 @@ Pixpaste/
 │   ├── detect.rs               # 3-tier smart auto-detection (occlusion solver + bit-per-cell visual edge detector)
 │   ├── image.rs                # Owned sRGB pixels: drawing in strips, crop, cut out, overlay
 │   ├── encode.rs               # PNG / JPEG / TIFF, encoded in strips on all cores
+│   ├── srgb.rs                 # The ICC profile that marks a TIFF as sRGB
 │   ├── parallel.rs             # Work shared out to all cores
 │   ├── pin.rs                  # Zoom and opacity of a pinned image
 │   ├── color.rs                # Pixel sampling, HEX/RGB/HSL formatting
