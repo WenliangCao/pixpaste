@@ -190,7 +190,7 @@ fn selecting(o: &mut String, seed: u64) {
             }
             1 | 2 => s.on_mouse_down(p, 1 + d.below(2)),
             3..=5 => s.on_mouse_move(p, d.below(3) == 0),
-            6 | 7 => s.on_mouse_up(p),
+            6 | 7 => s.on_mouse_up(p, false),
             _ => match d.below(6) {
                 0 => s.on_cancel(),
                 1 => s.select_all(),

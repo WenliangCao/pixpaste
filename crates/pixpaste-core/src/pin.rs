@@ -7,7 +7,7 @@ const OPACITY: std::ops::RangeInclusive<f64> = 0.2..=1.0;
 /// From this zoom on, pixels show as squares. Below it squares of uneven width would make
 /// text ragged.
 const SHARP_ZOOM: f64 = 2.0;
-/// A pin's smallest side, in points.
+/// A pin is not made smaller than this on a side, in points, or it could not be grabbed.
 pub const MIN_SIDE: f64 = 24.0;
 
 /// Vertical travel of one scroll event, positive upwards.
@@ -30,18 +30,9 @@ pub struct PinView {
 impl PinView {
     /// `base` is the size at 100%, in points.
     pub fn new(base: Size2f) -> Self {
-        let w = if base.width.is_finite() {
-            base.width.max(MIN_SIDE)
-        } else {
-            MIN_SIDE
-        };
-        let h = if base.height.is_finite() {
-            base.height.max(MIN_SIDE)
-        } else {
-            MIN_SIDE
-        };
+        let side = |v: f64| if v.is_finite() && v > 0.0 { v } else { 1.0 };
         Self {
-            base: Size2f::new(w, h),
+            base: Size2f::new(side(base.width), side(base.height)),
             zoom: 1.0,
             opacity: 1.0,
         }
@@ -49,6 +40,19 @@ impl PinView {
 
     pub fn zoom(&self) -> f64 {
         self.zoom
+    }
+
+    /// The smallest zoom: where the shorter side gets to [`MIN_SIDE`], or 100% for a picture
+    /// that is smaller by itself. Both sides stop together, so the proportions stay.
+    fn least_zoom(&self) -> f64 {
+        let shorter = self.base.width.min(self.base.height);
+        (MIN_SIDE / shorter).clamp(*ZOOM.start(), 1.0)
+    }
+
+    /// The size at the smallest zoom, in points.
+    pub fn least_size(&self) -> Size2f {
+        let zoom = self.least_zoom();
+        Size2f::new(self.base.width * zoom, self.base.height * zoom)
     }
 
     /// Whether the pixels show as sharp squares instead of being smoothed.
@@ -68,7 +72,7 @@ impl PinView {
         if next.is_nan() {
             return;
         }
-        self.zoom = next.clamp(*ZOOM.start(), *ZOOM.end());
+        self.zoom = next.clamp(self.least_zoom(), *ZOOM.end());
     }
 
     pub fn reset_zoom(&mut self) {
@@ -103,8 +107,8 @@ impl PinView {
 
     /// The window frame of the current zoom, around `center`.
     pub fn frame_around(&self, center: Point2f) -> Rect2f {
-        let width = (self.base.width * self.zoom).max(MIN_SIDE);
-        let height = (self.base.height * self.zoom).max(MIN_SIDE);
+        let width = self.base.width * self.zoom;
+        let height = self.base.height * self.zoom;
         Rect2f::new(
             center.x - width * 0.5,
             center.y - height * 0.5,
@@ -134,6 +138,20 @@ mod tests {
         pin.reset_zoom();
         assert_eq!(pin.frame_around(center).center(), center);
         assert_eq!(pin.zoom(), 1.0);
+    }
+
+    #[test]
+    fn a_pin_stops_shrinking_before_it_is_too_small_to_grab() {
+        let least = |width, height| {
+            let mut pin = PinView::new(Size2f::new(width, height));
+            pin.zoom_by(0.001);
+            let frame = pin.frame_around(Point2f::new(0.0, 0.0));
+            assert_eq!(frame.size(), pin.least_size());
+            (pin.zoom(), frame.width, frame.height)
+        };
+        assert_eq!(least(200.0, 100.0), (0.25, 50.0, 25.0));
+        assert_eq!(least(100.0, 48.0), (0.5, 50.0, 24.0));
+        assert_eq!(least(100.0, 10.0), (1.0, 100.0, 10.0));
     }
 
     #[test]

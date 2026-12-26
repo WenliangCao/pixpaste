@@ -18,7 +18,8 @@ use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
 use pixpaste_core::RgbaImage;
 use pixpaste_core::config::{AppConfig, ImageFormat, SaveBehavior};
-use pixpaste_core::geometry::{Point2f, Rect2f};
+use pixpaste_core::geometry::{Point2f, Rect2f, display_under};
+use pixpaste_core::pin::PinView;
 use pixpaste_core::platform::PermissionStatus;
 
 use crate::platform;
@@ -196,7 +197,16 @@ impl AppStore {
 
     /// Lets the keys of the capture shortcut through while another one is recorded.
     pub fn pause_shortcut(self) {
+        // Taking back a registration answers it with `false`, which is no conflict.
+        self.next_shortcut_attempt();
         unregister_all_global_shortcuts();
+    }
+
+    /// The number of a new attempt; the answers to those before it no longer count.
+    fn next_shortcut_attempt(self) -> u64 {
+        let attempt = self.shortcut_attempt.get_untracked() + 1;
+        self.shortcut_attempt.set(attempt);
+        attempt
     }
 
     /// Takes `new` as the capture shortcut, if there is one, and listens again.
@@ -218,8 +228,7 @@ impl AppStore {
             .owner
             .run(|| register_global_shortcut(&stroke, move || self.start_capture()));
         // A registration taken back before the system answered reports `false` too.
-        let attempt = self.shortcut_attempt.get_untracked() + 1;
-        self.shortcut_attempt.set(attempt);
+        let attempt = self.next_shortcut_attempt();
         spawn(async move {
             let ok = answer.await;
             if self.shortcut_attempt.get_untracked() != attempt {
@@ -323,17 +332,15 @@ impl AppStore {
     /// Cover every display of `session` with its frozen picture, to select a region.
     /// The keyboard goes to the display `pointer` (in global points) is on.
     pub fn open_overlay(self, session: CaptureSession, pointer: Option<Point2f>) {
-        let focused = pointer
-            .and_then(|at| {
-                let on_it = |d: &Arc<CapturedDisplay>| d.info.bounds.contains(at);
-                session.displays.iter().position(on_it)
-            })
-            .unwrap_or(0);
+        let under =
+            pointer.and_then(|at| display_under(session.displays.iter().map(|d| &d.info), at));
+        let focused = under.map_or(0, |(index, _)| index);
         let mut opened_windows = Vec::with_capacity(session.displays.len());
 
         for (index, display) in session.displays.iter().enumerate() {
             let info = &display.info;
             let display = Arc::clone(display);
+            let pointer = under.and_then(|(on, at)| (on == index).then_some(at));
             let windows = Arc::clone(&session.windows);
             let win_id = format!("pixpaste-capture-{}-{index}", session.id);
             let mut attrs = WindowAttributes::default();
@@ -449,7 +456,10 @@ impl AppStore {
 
         if cfg.save_behavior == SaveBehavior::QuickSave {
             let target = dir.join(&file_name);
-            if let Err(e) = image.save(&target, cfg.image_format, scale_factor, cfg.jpeg_quality) {
+            // Two captures within a second have the same name.
+            if let Err(e) =
+                image.save_new(&target, cfg.image_format, scale_factor, cfg.jpeg_quality)
+            {
                 self.report_error(format!("保存失败: {e}"));
             }
             return;
@@ -506,9 +516,8 @@ impl AppStore {
     pub fn open_pin_window(self, pin: PinImageData) {
         let pin_id = pin.id;
         let bounds = pin.initial_bounds;
-        let width = bounds.width.max(24.0) as f32;
-        let height = bounds.height.max(24.0) as f32;
-        let ratio = (width / height).max(0.05);
+        let (width, height) = (bounds.width as f32, bounds.height as f32);
+        let least = PinView::new(bounds.size()).least_size();
         let pin_shadow = self.config.with_untracked(|c| c.pin_shadow);
 
         let mut attrs = WindowAttributes::default();
@@ -524,8 +533,8 @@ impl AppStore {
         attrs.closable = Some(true);
         attrs.focusable = Some(true);
         attrs.activate = Some(false);
-        attrs.aspect_ratio = Some(Some(ratio));
-        attrs.min_size = Some(Some(size(px(24.0), px(24.0))));
+        attrs.aspect_ratio = Some(Some(width / height));
+        attrs.min_size = Some(Some(size(px(least.width as f32), px(least.height as f32))));
 
         let win = open_window(
             app_window()

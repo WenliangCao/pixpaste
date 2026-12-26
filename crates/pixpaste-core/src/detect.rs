@@ -8,6 +8,7 @@
 //!    directly from captured pixels in ~1-2 ms with zero OS permissions required, snapped to exact
 //!    full-resolution 1px edges.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::geometry::{DisplayInfo, Point2f, Rect2f};
@@ -47,6 +48,17 @@ impl CandidateSource {
             Self::VisualRegion => "区域",
             Self::Window => "窗口",
             Self::Display => "屏幕",
+        }
+    }
+
+    /// Which of several nearly identical candidates stays, the lowest first. A window's frame
+    /// is exact, and only with it is the window cut out.
+    const fn merge_rank(self) -> u8 {
+        match self {
+            Self::Window => 0,
+            Self::AccessibilityElement => 1,
+            Self::VisualRegion => 2,
+            Self::Display => 3,
         }
     }
 }
@@ -488,19 +500,26 @@ impl VisualEdgeIndex {
                 continue;
             }
 
+            // A cell of the grid may begin outside the ROI, whose edges need not be on it.
+            let x_in_roi = |x: u32| x.max(roi_px.0).min(roi_px.2);
+            let y_in_roi = |y: u32| y.max(roi_px.1).min(roi_px.3);
             let (mut x0, mut y0, mut x1, mut y1) = (
-                (l * s) as u32,
-                (t * s) as u32,
-                (r * s) as u32,
-                (b * s) as u32,
+                x_in_roi((l * s) as u32),
+                y_in_roi((t * s) as u32),
+                x_in_roi((r * s) as u32),
+                y_in_roi((b * s) as u32),
             );
 
-            // Snap each edge to exact 1px peak gradient in full-resolution physical pixels!
+            // Snap each edge to exact 1px peak gradient in full-resolution physical pixels,
+            // but not to one beyond the ROI: that is the window's shadow or another window.
             if let Some(buf) = full_buf {
-                x0 = refine_vertical_edge(buf, x0, y0, y1, s as u32);
-                x1 = refine_vertical_edge(buf, x1, y0, y1, s as u32);
-                y0 = refine_horizontal_edge(buf, y0, x0, x1, s as u32);
-                y1 = refine_horizontal_edge(buf, y1, x0, x1, s as u32);
+                let radius = s as u32;
+                let xs = |x: u32| x_in_roi(x.saturating_sub(radius))..=x_in_roi(x + radius);
+                let ys = |y: u32| y_in_roi(y.saturating_sub(radius))..=y_in_roi(y + radius);
+                x0 = refine_vertical_edge(buf, x0, y0, y1, xs(x0));
+                x1 = refine_vertical_edge(buf, x1, y0, y1, xs(x1));
+                y0 = refine_horizontal_edge(buf, y0, x0, x1, ys(y0));
+                y1 = refine_horizontal_edge(buf, y1, x0, x1, ys(y1));
             }
 
             if x1 > x0 + 4 && y1 > y0 + 4 {
@@ -620,8 +639,14 @@ fn band_density(edges: &BitLines, lines: usize, line: usize, from: usize, to: us
     (sum as f32 / (to - from) as f32).min(1.0)
 }
 
-/// Refine a vertical border x-coordinate within `±radius` physical pixels to the peak gradient column.
-fn refine_vertical_edge(buf: &PixelBufferRef<'_>, x: u32, y0: u32, y1: u32, radius: u32) -> u32 {
+/// Refine a vertical border x-coordinate to the peak gradient column of those `within`.
+fn refine_vertical_edge(
+    buf: &PixelBufferRef<'_>,
+    x: u32,
+    y0: u32,
+    y1: u32,
+    within: RangeInclusive<u32>,
+) -> u32 {
     if buf.width < 3 || y1 <= y0 {
         return x;
     }
@@ -630,8 +655,8 @@ fn refine_vertical_edge(buf: &PixelBufferRef<'_>, x: u32, y0: u32, y1: u32, radi
         PixelFormat::Rgba8 => (0, 1, 2),
         PixelFormat::Argb8 => (1, 2, 3),
     };
-    let start_x = x.saturating_sub(radius).max(1);
-    let end_x = (x + radius).min(buf.width - 1);
+    let start_x = (*within.start()).max(1);
+    let end_x = (*within.end()).min(buf.width - 1);
     let step_y = ((y1 - y0) / 16).max(1);
 
     let mut best_x = x;
@@ -660,8 +685,14 @@ fn refine_vertical_edge(buf: &PixelBufferRef<'_>, x: u32, y0: u32, y1: u32, radi
     best_x
 }
 
-/// Refine a horizontal border y-coordinate within `±radius` physical pixels to the peak gradient row.
-fn refine_horizontal_edge(buf: &PixelBufferRef<'_>, y: u32, x0: u32, x1: u32, radius: u32) -> u32 {
+/// Refine a horizontal border y-coordinate to the peak gradient row of those `within`.
+fn refine_horizontal_edge(
+    buf: &PixelBufferRef<'_>,
+    y: u32,
+    x0: u32,
+    x1: u32,
+    within: RangeInclusive<u32>,
+) -> u32 {
     if buf.height < 3 || x1 <= x0 {
         return y;
     }
@@ -670,8 +701,8 @@ fn refine_horizontal_edge(buf: &PixelBufferRef<'_>, y: u32, x0: u32, x1: u32, ra
         PixelFormat::Rgba8 => (0, 1, 2),
         PixelFormat::Argb8 => (1, 2, 3),
     };
-    let start_y = y.saturating_sub(radius).max(1);
-    let end_y = (y + radius).min(buf.height - 1);
+    let start_y = (*within.start()).max(1);
+    let end_y = (*within.end()).min(buf.height - 1);
     let step_x = ((x1 - x0) / 16).max(1);
 
     let mut best_y = y;
@@ -698,6 +729,26 @@ fn refine_horizontal_edge(buf: &PixelBufferRef<'_>, y: u32, x0: u32, x1: u32, ra
         }
     }
     best_y
+}
+
+/// The frontmost of `windows` (front to back in global points) whose whole frame is `rect`, in
+/// points of `display`, to the pixel. One that reaches over the display's edge is not.
+pub fn window_framed_by(
+    windows: &[WindowCandidate],
+    display: &DisplayInfo,
+    rect: Rect2f,
+) -> Option<u32> {
+    // Both are on the pixel grid, so they are the same or a whole pixel apart.
+    let same = 0.25 / display.scale_factor.max(1.0);
+    windows
+        .iter()
+        .find(|w| {
+            w.bounds
+                .translate(-display.bounds.x, -display.bounds.y)
+                .snap_to_pixel_grid(display.scale_factor)
+                .approx_eq(rect, same)
+        })
+        .map(|w| w.id)
 }
 
 /// Per-display 3-tier smart region detector.
@@ -760,6 +811,8 @@ impl DisplayDetector {
         config: DetectionConfig,
     ) -> Vec<DetectionCandidate> {
         let display_rect = self.display.local_bounds();
+        // On the edge of the display the pointer is over the last pixel.
+        let (local_pos, _) = self.display.nearest_pixel(local_pos);
         let mut raw: Vec<DetectionCandidate> = Vec::with_capacity(12);
 
         // 1. Tier 1: Frontmost unoccluded window containing `local_pos`.
@@ -849,31 +902,24 @@ impl DisplayDetector {
             label: Some(self.display.name.clone()),
         });
 
-        // Sort innermost -> outermost (smallest area first), preferring higher-priority sources on ties.
+        // Of near-identical rectangles (within 3pt on all 4 edges) the best source stays; of
+        // one source the surest, then the smallest.
         raw.sort_by(|a, b| {
-            a.rect
-                .area()
-                .total_cmp(&b.rect.area())
-                .then_with(|| a.source.cmp(&b.source))
+            (a.source.merge_rank().cmp(&b.source.merge_rank()))
                 .then_with(|| b.confidence.total_cmp(&a.confidence))
+                .then_with(|| a.rect.area().total_cmp(&b.rect.area()))
         });
-
-        // Deduplicate near-identical rectangles (within 3pt on all 4 edges).
         let mut deduped: Vec<DetectionCandidate> = Vec::with_capacity(raw.len());
         for cand in raw {
-            if let Some(existing) = deduped
-                .iter_mut()
-                .find(|e| e.rect.approx_eq(cand.rect, 3.0))
-            {
-                // Keep the higher-priority source (e.g. AX element or Window over generic Display).
-                if cand.source < existing.source || cand.confidence > existing.confidence {
-                    *existing = cand;
-                }
-            } else {
+            if !deduped.iter().any(|e| e.rect.approx_eq(cand.rect, 3.0)) {
                 deduped.push(cand);
             }
         }
 
+        // Innermost -> outermost (smallest area first).
+        deduped.sort_by(|a, b| {
+            (a.rect.area().total_cmp(&b.rect.area())).then_with(|| a.source.cmp(&b.source))
+        });
         deduped
     }
 }

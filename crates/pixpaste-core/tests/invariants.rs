@@ -1,13 +1,16 @@
 //! Counterexample regressions & property tests for `pixpaste-core` invariants.
 
+use std::sync::Arc;
+
 use pixpaste_core::color::{RgbColor, sample_pixel};
 use pixpaste_core::config::{AppConfig, ImageFormat};
 use pixpaste_core::detect::{
-    CandidateSource, DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat, WindowCandidate,
+    CandidateSource, DetectionConfig, DisplayDetector, PixelBufferRef, PixelFormat,
+    VisualEdgeIndex, WindowCandidate, window_framed_by,
 };
 use pixpaste_core::geometry::{
-    DisplayInfo, PixelRect, Point2f, Rect2f, Size2f, place_magnifier, place_size_badge,
-    place_toolbar,
+    DisplayInfo, PixelRect, Point2f, Rect2f, Size2f, display_under, place_magnifier,
+    place_size_badge, place_toolbar,
 };
 use pixpaste_core::image::RgbaImage;
 use pixpaste_core::mosaic::mosaic;
@@ -122,7 +125,7 @@ fn counterexample_pin_view_rejects_nan_and_infinity() {
     assert!(pin.opacity().is_finite());
     let bad = PinView::new(Size2f::new(f64::NAN, -5.0));
     let frame = bad.frame_around(Point2f::new(100.0, 100.0));
-    assert!(frame.width >= MIN_SIDE && frame.height >= MIN_SIDE);
+    assert!(frame.width.is_finite() && !frame.is_empty());
 }
 
 #[test]
@@ -167,7 +170,7 @@ fn counterexample_draw_overlay_and_sampling_handle_overflow_without_panicking() 
 enum SelOp {
     Down(f64, f64, u32),
     Move(f64, f64, bool),
-    Up(f64, f64),
+    Up(f64, f64, bool),
     Nudge(i32, i32, bool, f64),
     SelectAll,
     Cancel,
@@ -177,7 +180,7 @@ fn sel_op_strategy() -> impl Strategy<Value = SelOp> {
     prop_oneof![
         (-100.0..1500.0, -100.0..1000.0, 1u32..=2).prop_map(|(x, y, c)| SelOp::Down(x, y, c)),
         (-100.0..1500.0, -100.0..1000.0, any::<bool>()).prop_map(|(x, y, s)| SelOp::Move(x, y, s)),
-        (-100.0..1500.0, -100.0..1000.0).prop_map(|(x, y)| SelOp::Up(x, y)),
+        (-100.0..1500.0, -100.0..1000.0, any::<bool>()).prop_map(|(x, y, s)| SelOp::Up(x, y, s)),
         (
             -20..=20,
             -20..=20,
@@ -298,7 +301,7 @@ proptest! {
             match op {
                 SelOp::Down(x, y, clicks) => { st.on_mouse_down(Point2f::new(x, y), clicks); }
                 SelOp::Move(x, y, shift) => { st.on_mouse_move(Point2f::new(x, y), shift); }
-                SelOp::Up(x, y) => { st.on_mouse_up(Point2f::new(x, y)); }
+                SelOp::Up(x, y, shift) => { st.on_mouse_up(Point2f::new(x, y), shift); }
                 SelOp::Nudge(dx, dy, resize, step) => {
                     let prev = st.selection;
                     st.nudge(dx, dy, resize, step);
@@ -314,7 +317,7 @@ proptest! {
             prop_assert!(st.cursor.x >= bounds.left() && st.cursor.x <= bounds.right());
             prop_assert!(st.cursor.y >= bounds.top() && st.cursor.y <= bounds.bottom());
             if let Some(sel) = st.selection {
-                prop_assert!(sel.width >= 0.0 && sel.height >= 0.0);
+                prop_assert!(!sel.is_empty(), "nothing is selected: {sel:?}");
                 prop_assert!(sel.left() >= bounds.left() - 1e-9);
                 prop_assert!(sel.top() >= bounds.top() - 1e-9);
                 prop_assert!(sel.right() <= bounds.right() + 1e-9);
@@ -344,7 +347,13 @@ proptest! {
         }
         let center = Point2f::new(cx, cy);
         let frame = pin.frame_around(center);
-        prop_assert!(frame.width >= MIN_SIDE && frame.height >= MIN_SIDE);
+        if bw > 0.0 && bh > 0.0 {
+            // The proportions stay, and no side gets small that was not.
+            prop_assert!((frame.width * bh - frame.height * bw).abs() < 1e-6 * bw * bh);
+            prop_assert!(frame.width >= MIN_SIDE.min(bw) - 1e-9);
+            prop_assert!(frame.height >= MIN_SIDE.min(bh) - 1e-9);
+        }
+        prop_assert!(!frame.is_empty());
         prop_assert!((frame.center().x - center.x).abs() < 1e-9);
         prop_assert!((frame.center().y - center.y).abs() < 1e-9);
     }
@@ -398,6 +407,41 @@ proptest! {
             prop_assert!(!m.has_alpha());
             prop_assert!(m.to_rgba_bytes().as_chunks::<4>().0.iter().all(|p| *p == [120, 140, 160, 255]));
         }
+    }
+
+    /// With windows, elements and visual regions at once, candidates are sorted by area, no
+    /// two are nearly the same, and the window under the pointer is one of them.
+    #[test]
+    fn prop_merged_candidates_are_sorted_and_distinct(
+        inner in (12u32..60, 12u32..60, 40u32..120, 40u32..120),
+        elements in prop::collection::vec(
+            (-6i32..=6, -6i32..=6, -6i32..=6, -6i32..=6),
+            0..5,
+        ),
+    ) {
+        let (x, y, w, h) = inner;
+        let frame = Rect2f::new(8.0, 8.0, 184.0, 184.0);
+        let (image, detector) = boxed_display(PixelRect::new(x, y, w, h), frame);
+        // Elements around the box, so that some merge with it and some with each other.
+        let elements: Vec<_> = elements
+            .into_iter()
+            .map(|(l, t, r, b)| {
+                let at = |v: u32, by: i32| f64::from(v) + f64::from(by);
+                let from = Point2f::new(at(x, l), at(y, t));
+                let to = Point2f::new(at(x + w, r), at(y + h, b));
+                (Rect2f::from_points(from, to), None)
+            })
+            .collect();
+        let at = Point2f::new(f64::from(x + w / 2), f64::from(y + h / 2));
+        let buffer = image.as_buffer();
+        let found = detector.query(at, &elements, Some(&buffer), DetectionConfig::default());
+        for (i, c) in found.iter().enumerate() {
+            for later in &found[i + 1..] {
+                prop_assert!(c.rect.area() <= later.rect.area(), "{found:?}");
+                prop_assert!(!c.rect.approx_eq(later.rect, 3.0), "{found:?}");
+            }
+        }
+        prop_assert!(found.iter().any(|c| c.source == CandidateSource::Window));
     }
 
     /// `DisplayDetector::query` always returns candidates sorted ascending by area, containing
@@ -630,4 +674,239 @@ proptest! {
             }
         }
     }
+}
+
+fn window(id: u32, bounds: Rect2f) -> WindowCandidate {
+    WindowCandidate {
+        id,
+        owner_pid: 1,
+        owner_name: format!("App {id}"),
+        title: String::new(),
+        bounds,
+        layer: 0,
+        alpha: 1.0,
+    }
+}
+
+#[test]
+fn counterexample_a_selection_one_pixel_off_a_window_is_not_the_window() {
+    let d = display(400.0, 300.0, 800, 600, 2.0);
+    let bounds = Rect2f::new(40.0, 30.0, 220.0, 140.0);
+    let windows = [window(7, bounds)];
+    let framed = |rect| window_framed_by(&windows, &d, rect);
+    assert_eq!(framed(bounds), Some(7));
+    for (dx, dy) in [(0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5), (1.0, 0.0)] {
+        assert_eq!(
+            framed(bounds.translate(dx, dy)),
+            None,
+            "moved by {dx}, {dy}"
+        );
+    }
+    let wider = Rect2f::new(40.0, 30.0, 220.5, 140.0);
+    assert_eq!(framed(wider), None);
+}
+
+#[test]
+fn a_window_is_framed_by_its_suggestion_wherever_it_lies() {
+    // On another display, between two pixels, and in front of one with the same frame.
+    let mut d = display(400.0, 300.0, 800, 600, 2.0);
+    d.bounds = Rect2f::new(-400.0, 100.0, 400.0, 300.0);
+    let bounds = Rect2f::new(-360.2, 130.3, 219.9, 140.1);
+    let windows = [window(7, bounds), window(8, bounds)];
+    let detector = DisplayDetector::new(d.clone(), &windows, None);
+    let suggested = &detector.query(
+        Point2f::new(100.0, 80.0),
+        &[],
+        None,
+        DetectionConfig::default(),
+    )[0];
+    assert_eq!(suggested.source, CandidateSource::Window);
+    assert_eq!(window_framed_by(&windows, &d, suggested.rect), Some(7));
+
+    // Of a window that reaches over the edge, only a part is selected.
+    let over = [window(9, Rect2f::new(-440.0, 130.0, 200.0, 100.0))];
+    let part = Rect2f::new(0.0, 30.0, 160.0, 100.0);
+    assert_eq!(window_framed_by(&over, &d, part), None);
+}
+
+#[test]
+fn counterexample_a_region_flush_with_its_window_takes_no_pixels_from_outside() {
+    let d = display(400.0, 300.0, 800, 600, 2.0);
+    // The window is 500 x 400 px at (100, 100); a black box touches one of its sides, and
+    // beyond that side a gray line gives the stronger edge.
+    let bounds = Rect2f::new(50.0, 50.0, 250.0, 200.0);
+    let boxes = [
+        (
+            "left",
+            PixelRect::new(100, 200, 300, 200),
+            PixelRect::new(98, 100, 2, 400),
+        ),
+        (
+            "right",
+            PixelRect::new(300, 200, 300, 200),
+            PixelRect::new(600, 100, 2, 400),
+        ),
+        (
+            "top",
+            PixelRect::new(200, 100, 200, 200),
+            PixelRect::new(100, 98, 500, 2),
+        ),
+        (
+            "bottom",
+            PixelRect::new(200, 300, 200, 200),
+            PixelRect::new(100, 500, 500, 2),
+        ),
+    ];
+    let within = |r: PixelRect, x, y| {
+        (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y)
+    };
+    for (side, inner, line) in boxes {
+        let mut pixels = Vec::with_capacity(800 * 600 * 4);
+        for (y, x) in (0..600).flat_map(|y| (0..800).map(move |x| (y, x))) {
+            let shade = match () {
+                () if within(inner, x, y) => 0,
+                () if within(line, x, y) => 30,
+                () => 255,
+            };
+            pixels.extend_from_slice(&[shade, shade, shade, 255]);
+        }
+        let image = RgbaImage::new(800, 600, pixels).unwrap();
+        let index = Arc::new(VisualEdgeIndex::build(&image.as_buffer(), d.scale_factor));
+        let detector = DisplayDetector::new(d.clone(), &[window(7, bounds)], Some(index));
+        let middle = Point2f::new(
+            f64::from(inner.x + inner.width / 2) / 2.0,
+            f64::from(inner.y + inner.height / 2) / 2.0,
+        );
+        let found = detector.query(
+            middle,
+            &[],
+            Some(&image.as_buffer()),
+            DetectionConfig::default(),
+        );
+        assert_eq!(found[0].source, CandidateSource::VisualRegion);
+        assert_eq!(d.local_rect_to_pixels(found[0].rect), inner, "{side}");
+    }
+}
+
+#[test]
+fn counterexample_a_selection_resized_to_nothing_at_an_edge_keeps_a_pixel() {
+    let d = display(400.0, 300.0, 800, 600, 2.0);
+    for (corner, to) in [
+        // The top left corner, to the right edge and to the bottom one.
+        (Point2f::new(200.0, 150.0), Point2f::new(415.0, 150.0)),
+        (Point2f::new(200.0, 150.0), Point2f::new(200.0, 315.0)),
+    ] {
+        let mut st = SelectionState::new(d.local_bounds(), d.scale_factor, corner);
+        st.selection = Some(Rect2f::new(200.0, 150.0, 200.0, 150.0));
+        st.mode = SelectionMode::Selected;
+        st.on_mouse_down(corner, 1);
+        st.on_mouse_move(to, false);
+        st.on_mouse_up(to, false);
+        let pixels = d.local_rect_to_pixels(st.selection.unwrap());
+        assert!(!pixels.is_empty(), "{:?} has no pixels", st.selection);
+    }
+}
+
+/// A white display of 200 x 200 pixels with a black box, one window, and the index of both.
+fn boxed_display(inner: PixelRect, frame: Rect2f) -> (RgbaImage, DisplayDetector) {
+    let mut pixels = vec![255; 200 * 200 * 4];
+    for y in inner.y..inner.y + inner.height {
+        for x in inner.x..inner.x + inner.width {
+            pixels[(y as usize * 200 + x as usize) * 4..][..3].fill(0);
+        }
+    }
+    let image = RgbaImage::new(200, 200, pixels).unwrap();
+    let index = Arc::new(VisualEdgeIndex::build(&image.as_buffer(), 1.0));
+    let display = display(200.0, 200.0, 200, 200, 1.0);
+    let detector = DisplayDetector::new(display, &[window(7, frame)], Some(index));
+    (image, detector)
+}
+
+#[test]
+fn counterexample_merged_candidates_stay_in_order_of_size() {
+    let frame = Rect2f::new(10.0, 10.0, 140.0, 140.0);
+    let (image, detector) = boxed_display(PixelRect::new(23, 23, 94, 94), frame);
+    let elements = [
+        (Rect2f::new(20.0, 20.0, 90.0, 100.0), None),
+        (Rect2f::new(20.0, 20.0, 100.0, 100.0), None),
+    ];
+    let found = detector.query(
+        Point2f::new(60.0, 60.0),
+        &elements,
+        Some(&image.as_buffer()),
+        DetectionConfig::default(),
+    );
+    let areas: Vec<_> = found.iter().map(|c| c.rect.area()).collect();
+    assert_eq!(areas, [9000.0, 10000.0, 19600.0, 40000.0]);
+}
+
+#[test]
+fn a_window_is_not_replaced_by_what_nearly_fills_it() {
+    let frame = Rect2f::new(20.0, 20.0, 120.0, 120.0);
+    // What is drawn starts a pixel inside, and so does the element in it.
+    let (image, detector) = boxed_display(PixelRect::new(21, 21, 118, 118), frame);
+    let element = [(Rect2f::new(21.0, 21.0, 118.0, 118.0), None)];
+    for elements in [&[][..], &element] {
+        let found = detector.query(
+            Point2f::new(60.0, 60.0),
+            elements,
+            Some(&image.as_buffer()),
+            DetectionConfig::default(),
+        );
+        assert_eq!(found[0].source, CandidateSource::Window);
+        assert_eq!(found[0].rect, frame);
+        assert_eq!(found.len(), 2);
+    }
+}
+
+#[test]
+fn counterexample_the_window_suggested_has_the_pixel_under_the_pointer() {
+    let d = display(400.0, 300.0, 800, 600, 2.0);
+    // Side by side, the left one in front, and both down to the bottom of the display.
+    let windows = [
+        window(1, Rect2f::new(20.0, 30.0, 160.0, 270.0)),
+        window(2, Rect2f::new(180.0, 30.0, 220.0, 270.0)),
+    ];
+    let detector = DisplayDetector::new(d.clone(), &windows, None);
+    for (x, id) in [
+        (20.0, 1),
+        (179.5, 1),
+        (179.9, 1),
+        (180.0, 2),
+        (180.5, 2),
+        // The edge of the display, where a drag beyond it leaves the pointer.
+        (400.0, 2),
+    ] {
+        for y in [30.0, 100.0, 300.0] {
+            let at = Point2f::new(x, y);
+            let found = detector.query(at, &[], None, DetectionConfig::default());
+            assert_eq!(
+                window_framed_by(&windows, &d, found[0].rect),
+                Some(id),
+                "{at:?}"
+            );
+            let (column, row) = d.local_point_to_pixel(at);
+            let area = d.local_rect_to_pixels(found[0].rect);
+            assert!((area.x..area.x + area.width).contains(&column), "{at:?}");
+            assert!((area.y..area.y + area.height).contains(&row), "{at:?}");
+        }
+    }
+}
+
+#[test]
+fn the_pointer_is_on_exactly_one_display() {
+    // A small display on the right of a larger one, and one above it.
+    let mut displays = vec![display(400.0, 300.0, 800, 600, 2.0); 3];
+    displays[1].bounds = Rect2f::new(400.0, 0.0, 200.0, 100.0);
+    displays[2].bounds = Rect2f::new(0.0, -200.0, 400.0, 200.0);
+    let on = |x, y| display_under(&displays, Point2f::new(x, y)).unwrap();
+    assert_eq!(on(399.5, 80.0), (0, Point2f::new(399.5, 80.0)));
+    assert_eq!(on(400.0, 80.0), (1, Point2f::new(0.0, 80.0)));
+    assert_eq!(on(100.0, 0.0), (0, Point2f::new(100.0, 0.0)));
+    assert_eq!(on(100.0, -0.5), (2, Point2f::new(100.0, 199.5)));
+    // The outer edges.
+    assert_eq!(on(600.0, 50.0), (1, Point2f::new(199.5, 50.0)));
+    assert_eq!(on(100.0, 300.0), (0, Point2f::new(100.0, 299.5)));
+    assert_eq!(on(400.0, 300.0), (0, Point2f::new(399.5, 299.5)));
+    assert_eq!(display_under(&[], Point2f::default()), None);
 }

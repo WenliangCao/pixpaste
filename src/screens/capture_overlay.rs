@@ -11,6 +11,7 @@ use nsh_core::element::{ImageSrc, WheelDelta};
 use nsh_core::prelude::*;
 use nsh_core::{ImageRendering, TouchEvent, TouchPhase};
 use pixpaste_core::color::sample_pixel;
+use pixpaste_core::detect::window_framed_by;
 use pixpaste_core::geometry::{
     Point2f, Rect2f, Size2f, place_magnifier, place_size_badge, place_toolbar,
 };
@@ -34,8 +35,6 @@ const BADGE_SIZE: Size2f = Size2f::new(120.0, 24.0);
 /// Below this side, handles would cover the selection.
 const MIN_SIDE_WITH_HANDLES: f64 = 12.0;
 const HANDLE: f32 = 9.0;
-/// How far, in points, a selection may be from a window's frame to cut the window out.
-const WINDOW_FRAME_SLACK: f64 = 0.5;
 
 const MAGNIFIER_COLS: usize = 13;
 const MAGNIFIER_ROWS: usize = 9;
@@ -44,7 +43,7 @@ const MAGNIFIER_WIDTH: f32 = MAGNIFIER_COLS as f32 * MAGNIFIER_CELL;
 const MAGNIFIER_GRID_HEIGHT: f32 = MAGNIFIER_ROWS as f32 * MAGNIFIER_CELL;
 const MAGNIFIER_FOOTER: f32 = 46.0;
 
-/// The overlay of one display. `pointer` is in global points.
+/// The overlay of one display. `pointer` is in its points, if it is on this display.
 pub fn capture_overlay_view(
     store: AppStore,
     display: Arc<CapturedDisplay>,
@@ -55,11 +54,7 @@ pub fn capture_overlay_view(
     let bounds = info.local_bounds();
     let outside = Point2f::new(-1.0, -1.0);
     let overlay = signal_with(
-        OverlayState::new(
-            info.clone(),
-            &windows,
-            pointer.map_or(outside, |at| info.global_to_local_point(at)),
-        ),
+        OverlayState::new(info.clone(), &windows, pointer.unwrap_or(outside)),
         SignalEquals::Never,
     );
     let color_format = signal(ColorFormat::HexUpper);
@@ -87,12 +82,7 @@ pub fn capture_overlay_view(
         move |action: CaptureAction| {
             let rect = overlay.with_untracked(|o| o.selection.active_rect());
             if let Some(rect) = rect {
-                let global = display.info.local_to_global_rect(rect);
-                // Front to back, so the window seen wins over one of the same frame behind it.
-                let window = windows
-                    .iter()
-                    .find(|w| w.bounds.approx_eq(global, WINDOW_FRAME_SLACK))
-                    .map(|w| w.id);
+                let window = window_framed_by(&windows, &display.info, rect);
                 mosaics.with_untracked(|m| {
                     store.finish_capture(&display, rect, window, m, action);
                 });
@@ -231,15 +221,19 @@ fn surface(
         let run = run.clone();
         move |e: &PressEvent| {
             root.focus();
+            // Where a double click does nothing, its second press may start a drag.
+            let clicks = if store.config.with_untracked(|c| c.double_click_to_copy) {
+                e.clicks
+            } else {
+                1
+            };
             let mut action = SelectionAction::None;
             overlay.update(|o| {
                 if !o.begin_mosaic(at(e.position)) {
-                    action = o.selection.on_mouse_down(at(e.position), e.clicks);
+                    action = o.selection.on_mouse_down(at(e.position), clicks);
                 }
             });
-            if action == SelectionAction::QuickCopy
-                && store.config.with_untracked(|c| c.double_click_to_copy)
-            {
+            if action == SelectionAction::QuickCopy {
                 run(CaptureAction::Copy);
             }
         }
@@ -252,12 +246,13 @@ fn surface(
                 return;
             };
             let drawing = overlay.with_untracked(OverlayState::is_drawing_mosaic);
+            // Shift is held.
+            let square = || color_format.get_untracked() == ColorFormat::Rgb;
             match e.phase {
                 TouchPhase::Start => {}
                 TouchPhase::Move if drawing => overlay.update(|o| o.drag_mosaic(to)),
                 TouchPhase::Move => overlay.update(|o| {
-                    let square = color_format.get_untracked() == ColorFormat::Rgb;
-                    o.selection.on_mouse_move(to, square);
+                    o.selection.on_mouse_move(to, square());
                 }),
                 TouchPhase::End | TouchPhase::Cancel if drawing => {
                     let mut covered = None;
@@ -276,7 +271,7 @@ fn surface(
                 }
                 TouchPhase::End | TouchPhase::Cancel => {
                     overlay.update(|o| {
-                        o.selection.on_mouse_up(to);
+                        o.selection.on_mouse_up(to, square());
                     });
                     refresh();
                 }

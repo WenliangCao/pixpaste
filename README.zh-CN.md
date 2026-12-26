@@ -4,7 +4,7 @@
 
 Pixpaste 是 macOS 上的截图与贴图工具：截下屏幕，再把截图贴在屏幕上。它常驻菜单栏，用 Rust 和 [Native Shell（NSH）](https://nsh.dev) 写成，界面为中文。
 
-[下载最新版本](https://github.com/WenliangCao/pixpaste/releases/latest) · [0.2.2 更新内容](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.2)
+[下载最新版本](https://github.com/WenliangCao/pixpaste/releases/latest) · [0.2.3 更新内容](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.3)
 
 ## 安装
 
@@ -31,7 +31,7 @@ Pixpaste 没有 Dock 图标，启动时也没有窗口。再次打开应用会�
 **贴图**
 
 - 按 `T` 把选区贴在原来的位置，并始终位于其他窗口之上。
-- 滚轮缩放，范围 25%–500%，放大到 200% 起保持像素锐利。按住 `Option` 滚动调整不透明度。
+- 滚轮缩放，范围 25%–500%（任一边不会缩到 24 pt 以下），放大到 200% 起保持像素锐利。按住 `Option` 滚动调整不透明度。
 - 双击关闭贴图。复制、保存等操作在右键菜单里。
 
 **复制与保存**

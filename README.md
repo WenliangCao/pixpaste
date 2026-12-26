@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 Pixpaste takes screenshots on macOS and pins them on the screen. It lives in the menu bar, and is written in Rust with [Native Shell (NSH)](https://nsh.dev). The interface is in Chinese.
 
-[Download the latest release](https://github.com/WenliangCao/pixpaste/releases/latest) · [Changes in 0.2.2](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.2)
+[Download the latest release](https://github.com/WenliangCao/pixpaste/releases/latest) · [Changes in 0.2.3](https://github.com/WenliangCao/pixpaste/releases/tag/v0.2.3)
 
 ## Install
 
@@ -31,12 +31,12 @@ Pixpaste has no Dock icon and no window at launch. Open the app again to show it
 **Pins**
 
 - `T` pins the selection where it was, above all other windows.
-- Scroll to zoom from 25% to 500%. From 200% on the pixels stay sharp. `Option` + scroll changes the opacity.
+- Scroll to zoom from 25% to 500%, but no side shrinks below 24 pt. From 200% on the pixels stay sharp. `Option` + scroll changes the opacity.
 - A double click closes a pin. Copy, save and more are in its context menu.
 
 **Copy and save**
 
-- Copies are lossless. Files are PNG, JPEG or TIFF, in sRGB and with the density of a Retina display. Colors outside sRGB (Display P3) are clipped to it.
+- Copies are lossless. Files are PNG, JPEG or TIFF, marked as sRGB and with the density of a Retina display. Colors outside sRGB (Display P3) are clipped to it.
 
 ## Keyboard shortcuts
 

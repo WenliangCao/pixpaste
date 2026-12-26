@@ -4,15 +4,18 @@
 //! would encode the whole, and put together as one ordinary file: each format has a place
 //! where its compression may start afresh.
 
+use std::borrow::Cow;
 use std::io::{Cursor, Write};
 
 use tiff::encoder::compression::{CompressionAlgorithm, Lzw};
-use tiff::encoder::{Compression, Rational, TiffEncoder};
+use tiff::encoder::{Compression, Rational, TiffEncoder, TiffValue};
 use tiff::tags::{
     CompressionMethod, ExtraSamples, PhotometricInterpretation, ResolutionUnit, SampleFormat, Tag,
+    Type,
 };
 
 use crate::parallel::on_all_cores;
+use crate::srgb::icc_profile;
 
 /// Rows of straight RGBA pixels. When `opaque`, the alpha is not to be read.
 #[derive(Clone, Copy)]
@@ -209,12 +212,13 @@ fn join_adler32(first: u32, second: u32, length: usize) -> u32 {
     (b << 16 | a) as u32
 }
 
-/// Encodes `pixels`, whose alpha is ignored, as JPEG.
+/// Encodes `pixels`, whose alpha is ignored, as JPEG, tagged as sRGB.
 pub fn jpeg(pixels: Pixels<'_>, dpi: f64, quality: u8) -> Result<Vec<u8>, String> {
     let side =
         |v: u32| u16::try_from(v).map_err(|_| format!("JPEG cannot hold a side of {v} pixels"));
     let (width, height) = (side(pixels.width)?, side(pixels.height)?);
     let density = dpi.round() as u16;
+    let profile = icc_profile();
     // Colors may be halved in both directions, which makes blocks of 16 x 16.
     let rows = pixels.strip_rows(16);
     let strips = pixels.strips(rows);
@@ -225,6 +229,9 @@ pub fn jpeg(pixels: Pixels<'_>, dpi: f64, quality: u8) -> Result<Vec<u8>, String
             density: (density, density),
             unit: jpeg_encoder::PixelDensityUnit::Inches,
         });
+        encoder
+            .add_icc_profile(&profile)
+            .map_err(|e| e.to_string())?;
         let (across, down) = match encoder.sampling_factor() {
             jpeg_encoder::SamplingFactor::F_1_1 => (8, 8),
             jpeg_encoder::SamplingFactor::F_2_2 => (16, 16),
@@ -285,7 +292,23 @@ fn jpeg_layout(file: &[u8]) -> Option<(usize, usize)> {
     }
 }
 
-/// Encodes as TIFF with LZW compression.
+/// An ICC profile, which TIFF holds as bytes of no type it knows.
+struct IccProfile(Vec<u8>);
+
+impl TiffValue for IccProfile {
+    const BYTE_LEN: u8 = 1;
+    const FIELD_TYPE: Type = Type::UNDEFINED;
+
+    fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    fn data(&self) -> Cow<'_, [u8]> {
+        Cow::Borrowed(&self.0)
+    }
+}
+
+/// Encodes as TIFF with LZW compression, tagged as sRGB.
 pub fn tiff(pixels: Pixels<'_>, dpi: f64) -> Result<Vec<u8>, String> {
     write_tiff(pixels, dpi).map_err(|e| e.to_string())
 }
@@ -314,6 +337,10 @@ fn write_tiff(pixels: Pixels<'_>, dpi: f64) -> tiff::TiffResult<Vec<u8>> {
     for strip in &strips {
         offsets.push(u32::try_from(file.write_data(strip.as_slice())?)?);
         lengths.push(u32::try_from(strip.len())?);
+        // What comes next must begin on a word (TIFF 6.0, section 2).
+        if strip.len() % 2 == 1 {
+            file.write_data(0_u8)?;
+        }
     }
     let samples = if pixels.opaque { 3 } else { 4 };
     let density = Rational {
@@ -346,6 +373,7 @@ fn write_tiff(pixels: Pixels<'_>, dpi: f64) -> tiff::TiffResult<Vec<u8>> {
         Tag::SampleFormat,
         &[SampleFormat::Uint.to_u16(); 4][..samples],
     )?;
+    file.write_tag(Tag::IccProfile, IccProfile(icc_profile()))?;
     file.finish()?;
     Ok(out.into_inner())
 }
@@ -460,6 +488,90 @@ mod tests {
             } else {
                 assert!(decoded == data);
             }
+        }
+    }
+
+    /// Where the directory of a TIFF file is, and its entries: tag, type, count and value.
+    fn tiff_directory(file: &[u8]) -> (usize, Vec<[u32; 4]>) {
+        // The file has the byte order of the machine.
+        let short = |at: usize| u16::from_ne_bytes([file[at], file[at + 1]]);
+        let long = |at: usize| u32::from_ne_bytes(file[at..at + 4].try_into().unwrap());
+        let directory = long(4) as usize;
+        let entries = (0..usize::from(short(directory)))
+            .map(|i| directory + 2 + i * 12)
+            .map(|at| {
+                let [tag, kind] = [short(at), short(at + 2)].map(u32::from);
+                [tag, kind, long(at + 4), long(at + 8)]
+            })
+            .collect();
+        (directory, entries)
+    }
+
+    /// TIFF 6.0, section 2: the directory and the values outside of it begin on a word.
+    #[test]
+    fn everything_in_a_tiff_begins_at_an_even_place() {
+        let bytes_of = |kind| match kind {
+            3 => 2,
+            4 => 4,
+            5 => 8,
+            _ => 1,
+        };
+        for opaque in [true, false] {
+            for (width, height) in (20..36).flat_map(|w| (20..36).map(move |h| (w, h))) {
+                let pixels = Pixels {
+                    data: &generated_picture(width, height, opaque, 7),
+                    width,
+                    height,
+                    opaque,
+                };
+                let file = tiff(pixels, 144.0).unwrap();
+                let (directory, entries) = tiff_directory(&file);
+                assert_eq!(directory % 2, 0, "{width}x{height}");
+                for [tag, kind, count, value] in entries {
+                    let elsewhere = count * bytes_of(kind) > 4;
+                    // 273 is the place of the only strip.
+                    if elsewhere || tag == 273 {
+                        assert_eq!(value % 2, 0, "tag {tag} of {width}x{height}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tiff_says_that_its_colors_are_srgb() {
+        let (data, height) = picture(700, 1, true);
+        let pixels = Pixels {
+            data: &data,
+            width: 700,
+            height,
+            opaque: true,
+        };
+        let file = tiff(pixels, 144.0).unwrap();
+        let (_, entries) = tiff_directory(&file);
+        let [_, kind, count, at] = entries.into_iter().find(|e| e[0] == 34675).unwrap();
+        assert_eq!(kind, 7);
+        assert_eq!(file[at as usize..][..count as usize], icc_profile());
+    }
+
+    /// However many strips it was encoded in, the file has the profile once.
+    #[test]
+    fn a_jpeg_says_that_its_colors_are_srgb() {
+        for strips in [0, 10] {
+            let (data, height) = picture(700, strips, true);
+            let pixels = Pixels {
+                data: &data,
+                width: 700,
+                height,
+                opaque: true,
+            };
+            let file = jpeg(pixels, 144.0, 92).unwrap();
+            let mut decoder = jpeg_decoder::Decoder::new(&file[..]);
+            decoder.decode().unwrap();
+            assert_eq!(decoder.icc_profile(), Some(icc_profile()));
+            let name = b"ICC_PROFILE\0";
+            let times = file.windows(name.len()).filter(|w| w == name).count();
+            assert_eq!(times, 1);
         }
     }
 

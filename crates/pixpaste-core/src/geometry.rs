@@ -116,9 +116,11 @@ impl Rect2f {
         Point2f::new(self.x + self.width * 0.5, self.y + self.height * 0.5)
     }
 
+    /// Whether `p` is in the rectangle. As with pixels, the right and bottom edges belong to
+    /// what comes after it, so of two rectangles side by side only one has a point.
     #[inline]
     pub fn contains(self, p: Point2f) -> bool {
-        p.x >= self.x && p.x <= self.right() && p.y >= self.y && p.y <= self.bottom()
+        p.x >= self.x && p.x < self.right() && p.y >= self.y && p.y < self.bottom()
     }
 
     /// Intersection of two rectangles, returning `None` if disjoint or zero-area.
@@ -180,13 +182,20 @@ impl Rect2f {
         Self::new(x, y, w, h)
     }
 
+    /// How far apart the edges are, in points, for the edge where it is most.
+    #[inline]
+    pub fn edge_distance(self, other: Self) -> f64 {
+        (self.left() - other.left())
+            .abs()
+            .max((self.top() - other.top()).abs())
+            .max((self.right() - other.right()).abs())
+            .max((self.bottom() - other.bottom()).abs())
+    }
+
     /// True if all four edges are within `tolerance` points of `other`.
     #[inline]
     pub fn approx_eq(self, other: Self, tolerance: f64) -> bool {
-        (self.left() - other.left()).abs() <= tolerance
-            && (self.top() - other.top()).abs() <= tolerance
-            && (self.right() - other.right()).abs() <= tolerance
-            && (self.bottom() - other.bottom()).abs() <= tolerance
+        self.edge_distance(other) <= tolerance
     }
 
     /// Snap rectangle edges to physical pixel grid for `scale_factor`.
@@ -226,6 +235,22 @@ impl PixelRect {
     }
 }
 
+/// Which of `displays` the pointer at `global` is on, and where on it, in its own points.
+///
+/// It is always on one: at the outer edge of a display, which belongs to no pixel, it is on
+/// the last pixel there.
+pub fn display_under<'a>(
+    displays: impl IntoIterator<Item = &'a DisplayInfo>,
+    global: Point2f,
+) -> Option<(usize, Point2f)> {
+    displays
+        .into_iter()
+        .map(|d| d.nearest_pixel(d.global_to_local_point(global)))
+        .enumerate()
+        .min_by(|(_, (_, a)), (_, (_, b))| a.total_cmp(b))
+        .map(|(index, (at, _))| (index, at))
+}
+
 /// Geometry metadata for a single physical display.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DisplayInfo {
@@ -256,6 +281,21 @@ impl DisplayInfo {
     #[inline]
     pub fn global_to_local_point(&self, global: Point2f) -> Point2f {
         Point2f::new(global.x - self.bounds.x, global.y - self.bounds.y)
+    }
+
+    /// The point nearest to `local` that is on a pixel of the display, and its squared
+    /// distance: zero for one that is.
+    pub(crate) fn nearest_pixel(&self, local: Point2f) -> (Point2f, f64) {
+        let bounds = self.local_bounds();
+        if bounds.contains(local) {
+            return (local, 0.0);
+        }
+        let pixel = 1.0 / self.scale_factor.max(1.0);
+        let nearest = Point2f::new(
+            local.x.min(bounds.right() - pixel).max(0.0),
+            local.y.min(bounds.bottom() - pixel).max(0.0),
+        );
+        (nearest, local.distance_sq(nearest))
     }
 
     /// Convert a display-local logical point to global screen coordinates.

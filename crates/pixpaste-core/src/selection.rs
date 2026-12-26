@@ -181,46 +181,36 @@ impl SelectionState {
     }
 
     /// Hit-test the 8 resize handles around `rect` at point `p`.
+    ///
+    /// They reach `HANDLE_HIT_RADIUS` outwards, and inwards at most a third of the side, so
+    /// that a small selection keeps the middles of its edges and an inside to move it by.
     pub fn hit_test_handle(rect: Rect2f, p: Point2f) -> Option<ResizeHandle> {
-        let r = HANDLE_HIT_RADIUS;
-        let l = rect.left();
-        let t = rect.top();
-        let ri = rect.right();
-        let b = rect.bottom();
+        /// Whether `at` is by the start of a side, by its end, and anywhere along it.
+        fn along(at: f64, start: f64, end: f64) -> (bool, bool, bool) {
+            let outwards = HANDLE_HIT_RADIUS;
+            let inwards = outwards.min((end - start) / 3.0);
+            (
+                (start - outwards..=start + inwards).contains(&at),
+                (end - inwards..=end + outwards).contains(&at),
+                (start - outwards..=end + outwards).contains(&at),
+            )
+        }
+        let (left, right, in_x) = along(p.x, rect.left(), rect.right());
+        let (top, bottom, in_y) = along(p.y, rect.top(), rect.bottom());
 
-        // Corners have priority over edges.
-        if (p.x - l).abs() <= r && (p.y - t).abs() <= r {
-            return Some(ResizeHandle::TopLeft);
+        // Corners have priority over edges, which are grabbed along the full side (much
+        // easier than only at their middles).
+        match (left, right, top, bottom) {
+            (true, _, true, _) => Some(ResizeHandle::TopLeft),
+            (_, true, true, _) => Some(ResizeHandle::TopRight),
+            (true, _, _, true) => Some(ResizeHandle::BottomLeft),
+            (_, true, _, true) => Some(ResizeHandle::BottomRight),
+            (_, _, true, _) if in_x => Some(ResizeHandle::Top),
+            (_, _, _, true) if in_x => Some(ResizeHandle::Bottom),
+            (true, ..) if in_y => Some(ResizeHandle::Left),
+            (_, true, ..) if in_y => Some(ResizeHandle::Right),
+            _ => None,
         }
-        if (p.x - ri).abs() <= r && (p.y - t).abs() <= r {
-            return Some(ResizeHandle::TopRight);
-        }
-        if (p.x - l).abs() <= r && (p.y - b).abs() <= r {
-            return Some(ResizeHandle::BottomLeft);
-        }
-        if (p.x - ri).abs() <= r && (p.y - b).abs() <= r {
-            return Some(ResizeHandle::BottomRight);
-        }
-
-        // Edges along the full side (much easier to grab than tiny midpoint-only squares).
-        if p.x >= l - r && p.x <= ri + r {
-            if (p.y - t).abs() <= r {
-                return Some(ResizeHandle::Top);
-            }
-            if (p.y - b).abs() <= r {
-                return Some(ResizeHandle::Bottom);
-            }
-        }
-        if p.y >= t - r && p.y <= b + r {
-            if (p.x - l).abs() <= r {
-                return Some(ResizeHandle::Left);
-            }
-            if (p.x - ri).abs() <= r {
-                return Some(ResizeHandle::Right);
-            }
-        }
-
-        None
     }
 
     /// Handle pointer press (`click_count == 2` for double-click).
@@ -345,10 +335,14 @@ impl SelectionState {
         }
     }
 
-    /// Handle pointer release.
-    pub fn on_mouse_up(&mut self, pos: Point2f) -> SelectionAction {
+    /// Handle pointer release. `shift` is as for [`Self::on_mouse_move`].
+    pub fn on_mouse_up(&mut self, pos: Point2f, shift: bool) -> SelectionAction {
         let pos = self.clamp_point(pos);
-        self.cursor = pos;
+        // The last stretch may come with the release alone. A press that did not move stays
+        // a click, also beside the exact edge of a handle.
+        if pos != self.cursor {
+            self.on_mouse_move(pos, shift);
+        }
 
         match self.mode {
             SelectionMode::DraggingNew {
@@ -428,7 +422,9 @@ impl SelectionState {
             self.selection = Some(self.snap_inside_bounds(next));
             SelectionAction::Redraw
         } else {
-            self.cursor = self.clamp_point(Point2f::new(self.cursor.x + sx, self.cursor.y + sy));
+            // From pixel to pixel: the edge itself, where the mouse can be, is past the last.
+            let from = self.clamp_to_pixels(self.cursor);
+            self.cursor = self.clamp_to_pixels(Point2f::new(from.x + sx, from.y + sy));
             SelectionAction::Redraw
         }
     }
@@ -464,11 +460,24 @@ impl SelectionState {
     }
 
     /// Snap edges to physical pixel grid while staying strictly within `display_bounds`.
+    /// At least one pixel stays: an empty rect at the right or bottom edge takes the last.
     #[inline]
     fn snap_inside_bounds(&self, rect: Rect2f) -> Rect2f {
-        rect.snap_to_pixel_grid(self.scale_factor)
+        let snapped = rect.snap_to_pixel_grid(self.scale_factor);
+        snapped
             .intersect(self.display_bounds)
-            .unwrap_or_else(|| rect.clamp_inside(self.display_bounds))
+            .unwrap_or_else(|| snapped.clamp_inside(self.display_bounds))
+    }
+
+    /// The nearest point of the display that is on one of its pixels.
+    fn clamp_to_pixels(&self, p: Point2f) -> Point2f {
+        let pixel = 1.0 / self.scale_factor;
+        let bounds = self.display_bounds;
+        let p = self.clamp_point(p);
+        Point2f::new(
+            p.x.min(bounds.right() - pixel).max(bounds.left()),
+            p.y.min(bounds.bottom() - pixel).max(bounds.top()),
+        )
     }
 
     #[inline]
@@ -505,7 +514,7 @@ mod tests {
         st.set_smart_candidate(Some(smart));
 
         st.on_mouse_down(Point2f::new(100.0, 100.0), 1);
-        st.on_mouse_up(Point2f::new(101.0, 101.0));
+        st.on_mouse_up(Point2f::new(101.0, 101.0), false);
         assert_eq!(st.mode, SelectionMode::Selected);
         assert_eq!(st.selection, Some(smart));
         assert!(st.show_toolbar());
@@ -528,9 +537,116 @@ mod tests {
         // Grab BottomRight handle at (300, 300) and drag past TopLeft to (150, 140).
         st.on_mouse_down(Point2f::new(300.0, 300.0), 1);
         st.on_mouse_move(Point2f::new(150.0, 140.0), false);
-        st.on_mouse_up(Point2f::new(150.0, 140.0));
+        st.on_mouse_up(Point2f::new(150.0, 140.0), false);
 
         assert_eq!(st.selection, Some(Rect2f::new(150.0, 140.0, 50.0, 60.0)));
+    }
+
+    /// What a drag along `path` selects, with a window under it. The pointer goes down at
+    /// the first point and up at the last, which no move event reports if `silent`.
+    fn dragged(path: &[(f64, f64)], shift: bool, silent: bool) -> Option<Rect2f> {
+        let points: Vec<_> = path.iter().map(|&(x, y)| Point2f::new(x, y)).collect();
+        let mut st = SelectionState::new(bounds(), 2.0, points[0]);
+        st.set_smart_candidate(Some(Rect2f::new(40.0, 30.0, 500.0, 400.0)));
+        st.on_mouse_down(points[0], 1);
+        let moves = if silent {
+            1..points.len() - 1
+        } else {
+            1..points.len()
+        };
+        for to in &points[moves] {
+            st.on_mouse_move(*to, shift);
+        }
+        st.on_mouse_up(points[points.len() - 1], shift);
+        st.selection
+    }
+
+    #[test]
+    fn a_drag_ends_where_the_button_goes_up() {
+        let small = [(200.0, 150.0), (202.0, 152.0), (203.0, 152.0)];
+        assert_eq!(
+            dragged(&small, false, true),
+            Some(Rect2f::new(200.0, 150.0, 3.0, 2.0))
+        );
+        let large = [(200.0, 150.0), (260.0, 190.0), (280.0, 210.0)];
+        for path in [&small, &large] {
+            for shift in [false, true] {
+                assert_eq!(dragged(path, shift, true), dragged(path, shift, false));
+            }
+        }
+    }
+
+    #[test]
+    fn a_resize_and_a_move_end_where_the_button_goes_up() {
+        let start = Rect2f::new(100.0, 100.0, 200.0, 150.0);
+        let mut st = SelectionState::new(bounds(), 2.0, Point2f::new(0.0, 0.0));
+        st.selection = Some(start);
+        st.mode = SelectionMode::Selected;
+        st.on_mouse_down(Point2f::new(200.0, 170.0), 1);
+        st.on_mouse_up(Point2f::new(210.0, 175.0), false);
+        assert_eq!(st.selection, Some(start.translate(10.0, 5.0)));
+        assert_eq!(st.mode, SelectionMode::Selected);
+
+        // A click on a handle, off the edge, moves nothing.
+        st.on_mouse_down(Point2f::new(314.0, 258.0), 1);
+        st.on_mouse_up(Point2f::new(314.0, 258.0), false);
+        assert_eq!(st.selection, Some(start.translate(10.0, 5.0)));
+        st.on_mouse_down(Point2f::new(310.0, 255.0), 1);
+        st.on_mouse_up(Point2f::new(330.0, 265.0), false);
+        assert_eq!(st.selection, Some(Rect2f::new(110.0, 105.0, 220.0, 160.0)));
+    }
+
+    #[test]
+    fn every_handle_shown_is_the_one_grabbed() {
+        use ResizeHandle::*;
+        // From the smallest selection that shows handles on.
+        for (width, height) in [(12.0, 12.0), (100.0, 14.0), (14.0, 100.0), (300.0, 200.0)] {
+            let rect = Rect2f::new(50.0, 60.0, width, height);
+            for (x, y, handle) in [
+                (0.0, 0.0, TopLeft),
+                (0.5, 0.0, Top),
+                (1.0, 0.0, TopRight),
+                (1.0, 0.5, Right),
+                (1.0, 1.0, BottomRight),
+                (0.5, 1.0, Bottom),
+                (0.0, 1.0, BottomLeft),
+                (0.0, 0.5, Left),
+            ] {
+                let dot = Point2f::new(50.0 + x * width, 60.0 + y * height);
+                assert_eq!(
+                    SelectionState::hit_test_handle(rect, dot),
+                    Some(handle),
+                    "{width} x {height}"
+                );
+            }
+            // Between them the selection is moved.
+            assert_eq!(SelectionState::hit_test_handle(rect, rect.center()), None);
+        }
+        // They are grabbed from the outside as far as ever.
+        let rect = Rect2f::new(50.0, 60.0, 100.0, 14.0);
+        let outside = Point2f::new(43.0, 53.0);
+        assert_eq!(
+            SelectionState::hit_test_handle(rect, outside),
+            Some(TopLeft)
+        );
+    }
+
+    #[test]
+    fn every_key_press_moves_the_pointer_a_pixel_at_the_edges_too() {
+        let mut st = SelectionState::new(bounds(), 2.0, Point2f::new(1279.0, 831.0));
+        let mut pixel_after = |dx, dy| {
+            st.nudge(dx, dy, false, 0.5);
+            (st.cursor.x * 2.0, st.cursor.y * 2.0)
+        };
+        assert_eq!(pixel_after(1, 1), (2559.0, 1663.0));
+        // The last pixel of each side.
+        assert_eq!(pixel_after(1, 1), (2559.0, 1663.0));
+        assert_eq!(pixel_after(-1, -1), (2558.0, 1662.0));
+
+        // The mouse can leave the pointer on the edge itself.
+        st.on_mouse_move(Point2f::new(1280.0, 832.0), false);
+        st.nudge(-1, -1, false, 0.5);
+        assert_eq!(st.cursor, Point2f::new(1279.0, 831.0));
     }
 
     #[test]

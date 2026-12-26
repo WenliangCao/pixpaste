@@ -13,7 +13,9 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::DragOptions;
 use nsh_testing::Headless;
-use pixpaste_core::{DisplayInfo, Point2f, Rect2f, RgbaImage, SaveBehavior, WindowCandidate};
+use pixpaste_core::{
+    DisplayInfo, ImageFormat, Point2f, Rect2f, RgbaImage, SaveBehavior, WindowCandidate,
+};
 
 #[test]
 fn settings_tabs_selects_switches_and_reset_work_end_to_end() {
@@ -131,6 +133,35 @@ fn a_pin_zooms_around_its_center_copies_and_closes() {
     app.wait_for("0 pins, error: None").unwrap();
 }
 
+/// A pin of a strip of 100 x 10 pt at (200, 150).
+#[component]
+fn StripPin() -> impl IntoElement {
+    AppStore::new().open_pin_window(PinImageData {
+        id: 1,
+        image: RgbaImage::new(200, 20, vec![200; 200 * 20 * 4]).unwrap(),
+        scale_factor: 2.0,
+        initial_bounds: Rect2f::new(200.0, 150.0, 100.0, 10.0),
+    });
+    view()
+}
+
+#[test]
+fn a_pin_of_a_thin_strip_keeps_its_size_and_proportions() {
+    let strip = (200.0, 150.0, 100.0, 10.0);
+    let mut app = start_desktop::<StripPin>();
+    app.wait_for("label:贴图").unwrap();
+    assert_eq!(window_frame(&mut app, PIN_WINDOW), strip);
+    app.press("label:贴图").unwrap();
+    // It is as small as a pin gets already.
+    app.press_key("-").unwrap();
+    assert_eq!(window_frame(&mut app, PIN_WINDOW), strip);
+    app.press_key("=").unwrap();
+    let (_, _, width, height) = window_frame(&mut app, PIN_WINDOW);
+    assert!((width - 112.0).abs() < 0.01 && (height - 11.2).abs() < 0.01);
+    app.press_key("0").unwrap();
+    assert_eq!(window_frame(&mut app, PIN_WINDOW), strip);
+}
+
 thread_local! {
     /// The frozen display of [`OverlayPreview`], as long as anything holds it.
     static FROZEN: RefCell<Option<Weak<CapturedDisplay>>> = const { RefCell::new(None) };
@@ -142,7 +173,10 @@ const OVERLAY: &str = "label:截图选区";
 /// pointer over that window.
 #[component]
 fn OverlayPreview() -> impl IntoElement {
-    let store = AppStore::new();
+    frozen_overlay(AppStore::new())
+}
+
+fn frozen_overlay(store: AppStore) -> impl IntoElement {
     // Only the test's own window counts, not what is really on the screen.
     store.config.update(|c| {
         c.detect_accessibility = false;
@@ -184,6 +218,54 @@ fn OverlayPreview() -> impl IntoElement {
                 })
                 .child(text("look")),
         )
+}
+
+/// A red display of 400 x 300 pt and a blue one on its right, and the pointer on the first
+/// column of the blue one.
+#[component]
+fn TwoDisplays() -> impl IntoElement {
+    let store = AppStore::new();
+    store.config.update(|c| c.detect_accessibility = false);
+    let display = |id: u32, x: f64, color: [u8; 4]| {
+        let info = DisplayInfo {
+            id,
+            name: format!("Test {id}"),
+            bounds: Rect2f::new(x, 0.0, 400.0, 300.0),
+            scale_factor: 2.0,
+            pixel_width: 800,
+            pixel_height: 600,
+            is_primary: id == 1,
+        };
+        CapturedDisplay::new(
+            info,
+            RgbaImage::new(800, 600, color.repeat(800 * 600)).unwrap(),
+        )
+    };
+    let displays = vec![
+        display(1, 0.0, [255, 0, 0, 255]),
+        display(2, 400.0, [0, 0, 255, 255]),
+    ];
+    store.open_overlay(
+        CaptureSession::new(displays, Vec::new()),
+        Some(Point2f::new(400.0, 80.0)),
+    );
+    view()
+}
+
+#[test]
+fn only_the_display_under_the_pointer_shows_the_magnifier_and_has_the_keys() {
+    let mut app = start_desktop::<TwoDisplays>();
+    app.wait_for("#0000FF").unwrap();
+    app.wait_for("0, 160").unwrap();
+    assert!(!app.shows("#FF0000"));
+    let focused: Vec<_> = app
+        .window_ids()
+        .unwrap()
+        .into_iter()
+        .filter(|id| id.starts_with("pixpaste-capture-"))
+        .map(|id| app.window_state(&id).unwrap().unwrap().focused)
+        .collect();
+    assert_eq!(focused, [false, true]);
 }
 
 #[test]
@@ -316,6 +398,56 @@ fn saving_asks_where_and_takes_the_format_from_the_name_chosen() {
     std::fs::remove_file(&path).unwrap();
 }
 
+/// Two pictures and a button that saves both, one right after the other.
+#[component]
+fn TwoSaves() -> impl IntoElement {
+    let store = AppStore::new();
+    store.config.update(|c| {
+        c.save_behavior = SaveBehavior::QuickSave;
+        c.save_directory = Some(two_saves_dir().to_string_lossy().into_owned());
+    });
+    view()
+        .child(
+            view()
+                .label("save both")
+                .on_press(move |_: &PressEvent| {
+                    for shade in [10, 20] {
+                        store.save_cropped_image(flat(shade), 2.0);
+                    }
+                })
+                .child(text("save")),
+        )
+        .child(text(move || format!("error: {:?}", store.last_error.get())))
+}
+
+fn two_saves_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("two-saves-{}", std::process::id()))
+}
+
+fn flat(shade: u8) -> RgbaImage {
+    RgbaImage::new(6, 4, [shade, shade, shade, 255].repeat(24)).unwrap()
+}
+
+#[test]
+fn captures_saved_within_one_second_are_all_kept() {
+    let dir = two_saves_dir();
+    let mut app = start_desktop::<TwoSaves>();
+    app.wait_for("save").unwrap();
+    app.press("label:save both").unwrap();
+    app.wait_for("text:error: None").unwrap();
+    let saved: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|file| std::fs::read(file.unwrap().path()).unwrap())
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(saved.len(), 2);
+    for shade in [10, 20] {
+        let png = flat(shade).encode(ImageFormat::Png, 2.0, 92).unwrap();
+        assert!(saved.contains(&png), "the picture of shade {shade} is gone");
+    }
+}
+
 #[test]
 fn pinning_a_region_leaves_it_where_it_was() {
     let mut app = start_desktop::<OverlayPreview>();
@@ -323,13 +455,38 @@ fn pinning_a_region_leaves_it_where_it_was() {
     app.press_key("t").unwrap();
     app.wait_for("label:贴图").unwrap();
     app.wait_for_gone(OVERLAY, Duration::from_secs(2)).unwrap();
-    let id = app
-        .window_ids()
-        .unwrap()
-        .into_iter()
-        .find(|id| id.starts_with("pixpaste-pin-"))
-        .unwrap();
+    let id = pin_id(&mut app);
     assert_eq!(window_frame(&mut app, &id), (40.0, 30.0, 220.0, 140.0));
+}
+
+fn pin_id(app: &mut Headless) -> String {
+    let ids = app.window_ids().unwrap();
+    ids.into_iter()
+        .find(|id| id.starts_with("pixpaste-pin-"))
+        .unwrap()
+}
+
+/// [`OverlayPreview`] where a double click does not copy.
+#[component]
+fn SingleClickPreview() -> impl IntoElement {
+    let store = AppStore::new();
+    store.config.update(|c| c.double_click_to_copy = false);
+    frozen_overlay(store)
+}
+
+#[test]
+fn a_quick_drag_after_a_click_moves_the_selection_when_a_double_click_does_not_copy() {
+    let mut app = start_desktop::<SingleClickPreview>();
+    app.wait_for(OVERLAY).unwrap();
+    // The press of the drag is the second within the time of a double click.
+    app.drag(OVERLAY, Point::default(), DragOptions::default())
+        .unwrap();
+    app.drag(OVERLAY, point(px(20.0), px(0.0)), DragOptions::default())
+        .unwrap();
+    app.press_key("t").unwrap();
+    app.wait_for("label:贴图").unwrap();
+    let id = pin_id(&mut app);
+    assert_eq!(window_frame(&mut app, &id), (60.0, 30.0, 220.0, 140.0));
 }
 
 #[test]
@@ -418,6 +575,21 @@ fn a_shortcut_is_recorded_from_the_keys_pressed() {
     app.press("权限").unwrap();
     app.press("通用").unwrap();
     app.wait_for("F6").unwrap();
+}
+
+#[test]
+fn recording_again_before_the_system_answered_is_no_conflict() {
+    // No system answers a headless app, so the keys recorded first stay unanswered.
+    let mut app = start_desktop::<nsh_app_pixpaste::SettingsPreview>();
+    let field = "label:截图快捷键";
+    app.wait_for("F1").unwrap();
+    app.press(field).unwrap();
+    app.press_key("f6").unwrap();
+    app.wait_for("F6").unwrap();
+    app.press(field).unwrap();
+    app.wait_for("按下快捷键").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert!(!app.shows("已被占用"));
 }
 
 #[test]
