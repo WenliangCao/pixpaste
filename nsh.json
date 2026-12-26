@@ -1,8 +1,8 @@
 {
   "name": "Pixpaste",
   "id": "io.pixpaste.app",
-  "version": "0.2.2",
-  "build": 4,
+  "version": "0.2.3",
+  "build": 5,
   "icon": { "macos": "assets/AppIcon.icon" },
   "appearance": "system",
   "singleInstance": true,
